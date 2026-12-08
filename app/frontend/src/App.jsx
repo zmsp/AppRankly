@@ -13,6 +13,7 @@ import { findProject, getProjectUrlSegment } from './lib/projectUtils';
 // Lazy-loaded routes and modals for fast initial load
 const Analytics = React.lazy(() => import('./pages/Analytics'));
 const StoreASO = React.lazy(() => import('./pages/StoreASO'));
+const Screenshots = React.lazy(() => import('./pages/Screenshots'));
 const Releases = React.lazy(() => import('./pages/Releases'));
 const Notes = React.lazy(() => import('./pages/Notes'));
 const Reports = React.lazy(() => import('./pages/Reports'));
@@ -150,6 +151,7 @@ function App() {
           setSelectedProjectIndex={state.setSelectedProjectIndex}
           platform={state.platform}
           setPlatform={state.setPlatform}
+          setPlatformAndProject={state.setPlatformAndProject}
           dateRange={state.dateRange}
           comparisonMode={state.comparisonMode}
           lastDataDate={lastDataDate}
@@ -165,6 +167,7 @@ function App() {
               <Route path="/details" element={<Dashboard {...state} viewMode="details" />} />
               <Route path="/details/*" element={<Dashboard {...state} viewMode="details" />} />
               <Route path="/store/*" element={<StoreASO {...state} onSelectProject={state.setSelectedProjectIndex} />} />
+              <Route path="/screenshots/*" element={<Screenshots {...state} />} />
               <Route path="/retention/*" element={<Analytics {...state} />} />
               <Route path="/releases/*" element={<Releases {...state} />} />
               <Route path="/notes" element={<Notes {...state} />} />

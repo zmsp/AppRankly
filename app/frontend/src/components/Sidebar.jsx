@@ -11,7 +11,8 @@ import {
   Settings,
   BookOpen,
   Coffee,
-  Edit3
+  Edit3,
+  Image as ImageIcon
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { getProjectUrlSegment } from '../lib/projectUtils';
@@ -29,6 +30,7 @@ const navGroups = [
     title: 'Grow',
     items: [
       { id: 'store', label: 'Store (ASO)', icon: Eye },
+      { id: 'screenshots', label: 'Screenshots', icon: ImageIcon },
       { id: 'releases', label: 'Releases', icon: Tag },
     ]
   },
@@ -145,7 +147,7 @@ export default function Sidebar({
                     className={({ isActive }) => {
                       const currentPath = location.pathname;
                       const firstSegment = currentPath.split('/')[1] || '';
-                      const knownSubRoutes = ['details', 'store', 'retention', 'releases', 'notes', 'reports', 'config', 'glossary', 'demo'];
+                      const knownSubRoutes = ['details', 'store', 'screenshots', 'retention', 'releases', 'notes', 'reports', 'config', 'glossary', 'demo'];
 
                       let isReallyActive = isActive;
                       if (item.id === 'overview') {

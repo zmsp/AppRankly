@@ -394,6 +394,21 @@ async function checkAndNotifyStats({ getBaseConfig, DATA_DIR, buildGoogleViewer,
       console.warn('[Scheduler] GitHub polling error:', ghErr.message);
     }
 
+    // Scheduled Google Play keyword rank tracking & competitor changelog checks
+    let asoRankResult = null;
+    let competitorChangelogResult = null;
+    try {
+      const { runScheduledRankCheck } = require('./aso/rankTracker');
+      const { checkCompetitorChangelogs } = require('./aso/competitorChangelog');
+      const watchCountries = Array.isArray(baseConfig.asoWatchCountries) && baseConfig.asoWatchCountries.length > 0
+        ? baseConfig.asoWatchCountries
+        : ['us'];
+      asoRankResult = await runScheduledRankCheck({ countries: watchCountries, baseConfig });
+      competitorChangelogResult = await checkCompetitorChangelogs();
+    } catch (asoErr) {
+      console.warn('[Scheduler] ASO rank/changelog check error:', asoErr.message);
+    }
+
     lastSchedulerRun = new Date();
     lastSchedulerStatus = {
       status: 'completed',
@@ -401,6 +416,8 @@ async function checkAndNotifyStats({ getBaseConfig, DATA_DIR, buildGoogleViewer,
       appsChecked,
       notificationsSent,
       githubPoll: githubPollResult,
+      asoRankCheck: asoRankResult,
+      competitorChangelog: competitorChangelogResult,
       hoursInterval,
       rangeDays,
       activeStartHour: startHour,
