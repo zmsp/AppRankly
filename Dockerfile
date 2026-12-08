@@ -7,7 +7,8 @@ COPY app/frontend/package*.json ./frontend/
 RUN --mount=type=cache,target=/root/.npm \
     cd frontend && npm ci
 
-# Copy frontend source code and build
+# Copy frontend source code and root package.json (used for version injection) and build
+COPY app/package.json ./
 COPY app/frontend/ ./frontend/
 RUN cd frontend && npm run build
 
