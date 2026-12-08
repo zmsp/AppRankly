@@ -177,17 +177,32 @@ export default function CombinedInstallsChart({
   });
 
   const seenLabels = new Set();
-  const appKeys = Object.keys(appTrends).filter(key => {
-    // Prefer platform-prefixed keys over bare keys
+  const seenSeries = new Set();
+  // Prefer human-readable display names over raw package/bundle IDs
+  const sortedRawKeys = Object.keys(appTrends).sort((a, b) => {
+    const aClean = a.replace(/^(google|apple):/, '');
+    const bClean = b.replace(/^(google|apple):/, '');
+    const aIsPkg = /^[a-z0-9_]+(\.[a-z0-9_]+){2,}$/i.test(aClean);
+    const bIsPkg = /^[a-z0-9_]+(\.[a-z0-9_]+){2,}$/i.test(bClean);
+    if (aIsPkg !== bIsPkg) return aIsPkg ? 1 : -1;
+    return a.startsWith('google:') || a.startsWith('apple:') ? -1 : 1;
+  });
+
+  const appKeys = sortedRawKeys.filter(key => {
     const entry = appTrends[key];
     const plat = entry?.platform || (key.startsWith('apple:') ? 'apple' : key.startsWith('google:') ? 'google' : '');
-    if (!key.startsWith('google:') && !key.startsWith('apple:')) {
-      if ((plat && appTrends[`${plat}:${key}`]) || appTrends[`google:${key}`] || appTrends[`apple:${key}`]) {
-        return false;
-      }
-    }
-    const dedupeKey = `${plat}:${(entry?.displayName || key.replace(/^(google|apple):/, '')).toLowerCase()}`;
+    const cleanKey = key.replace(/^(google|apple):/, '');
+    const dedupeKey = `${plat}:${(entry?.displayName || cleanKey).toLowerCase()}`;
     if (seenLabels.has(dedupeKey)) return false;
+
+    const trends = entry?.dailyTrends || entry?.trends || (Array.isArray(entry) ? entry : []);
+    const nonZeroSum = trends.reduce((acc, t) => acc + (t.dailyUserInstalls || t.dailyInstalls || 0), 0);
+    if (nonZeroSum > 0) {
+      const seriesSig = `${plat}:${trends.map(t => `${t.date}=${t.dailyUserInstalls || t.dailyInstalls || 0}`).join('|')}`;
+      if (seenSeries.has(seriesSig)) return false;
+      seenSeries.add(seriesSig);
+    }
+
     seenLabels.add(dedupeKey);
     return true;
   });
