@@ -132,6 +132,12 @@ export default function NotificationPopover({ authToken, isDemoMode, isStaticMod
   };
 
   const fetchNotifications = async (quiet = false) => {
+    if (!authToken && !isDemoMode && !isStaticMode) {
+      setNotifications([]);
+      setUnreadCount(0);
+      return;
+    }
+
     const cleared = getClearedIds();
 
     if (isDemoMode) {
@@ -164,6 +170,11 @@ export default function NotificationPopover({ authToken, isDemoMode, isStaticMod
   };
 
   useEffect(() => {
+    if (!authToken && !isDemoMode && !isStaticMode) {
+      setNotifications([]);
+      setUnreadCount(0);
+      return;
+    }
     fetchNotifications();
     const interval = setInterval(() => fetchNotifications(true), 30000);
     return () => clearInterval(interval);
