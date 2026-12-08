@@ -485,13 +485,13 @@ export default function Notes({
       {/* Main Workspace - Editor */}
       <div className={`
         ${mobileView === 'editor' ? 'flex' : 'hidden md:flex'}
-        flex-1 flex flex-col overflow-visible bg-[#0d1117] z-10
+        flex-1 min-w-0 flex flex-col overflow-visible bg-[#0d1117] z-10
       `}>
 
         {/* Editor Header */}
-        <div className="px-4 md:px-10 py-6 md:py-8 border-b border-slate-800/60 bg-[#0d1117]">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-            <div className="flex items-center gap-3">
+        <div className="px-4 md:px-8 py-5 md:py-6 border-b border-slate-800/60 bg-[#0d1117]">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+            <div className="flex items-center gap-3 flex-1 min-w-[200px]">
               <button onClick={() => { if (confirmDiscard()) setMobileView('list'); }} className="md:hidden p-2 -ml-2 text-slate-400 hover:text-white"><ArrowLeft size={20} /></button>
               <div className="flex-1 min-w-0">
                 <input
@@ -504,7 +504,7 @@ export default function Notes({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 md:pb-0">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 md:pb-0 shrink-0 max-w-full">
               <button
                 onClick={() => setPinned(!pinned)}
                 className={`p-2 rounded border border-slate-700/50 shrink-0 transition-all ${pinned ? 'text-[#ffd393] bg-[#ffd393]/10 border-[#ffd393]/30' : 'text-slate-500 hover:text-white'}`}
@@ -547,7 +547,7 @@ export default function Notes({
             <div className="flex flex-col md:flex-row md:items-center gap-3 md:gap-6">
               <div className="flex items-center gap-3">
                 <span className="text-xs text-slate-400 font-bold uppercase tracking-widest shrink-0">Assign to App:</span>
-                <div className="flex flex-1 items-center gap-2 bg-[#161b22] border border-slate-700/50 rounded px-3 py-1.5 cursor-pointer hover:border-[#00d2ff]/30 transition-all min-w-[200px] md:min-w-[280px]">
+                <div className="flex flex-1 items-center gap-2 bg-[#161b22] border border-slate-700/50 rounded px-3 py-1.5 cursor-pointer hover:border-[#00d2ff]/30 transition-all min-w-0 md:min-w-[220px]">
                   <AppWindow size={14} className="text-slate-500" />
                   <select
                     value={noteAppPkg}
@@ -610,10 +610,10 @@ export default function Notes({
         </div>
 
         {/* Toolbar - OVERFLOW VISIBLE ON PANE FOR POPUPS */}
-        <div className="px-4 md:px-10 py-2 border-b border-slate-800/60 flex flex-col sm:flex-row items-start sm:items-center justify-between bg-[#0d1117] gap-4 select-none relative z-50 overflow-visible">
-          <div className="flex items-center gap-2 md:gap-5 w-full sm:w-auto pb-1 sm:pb-0 overflow-visible">
+        <div className="px-4 md:px-8 py-2 border-b border-slate-800/60 flex flex-wrap items-center justify-between bg-[#0d1117] gap-2 select-none relative z-50 overflow-visible">
+          <div className="flex items-center gap-2 md:gap-4 flex-1 min-w-0 pb-1 sm:pb-0 overflow-visible">
             {/* Formatter Buttons - Localized Scrolling */}
-            <div className="flex items-center gap-1 md:gap-2 overflow-x-auto no-scrollbar flex-1 sm:flex-none">
+            <div className="flex items-center gap-1 md:gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0">
               <div className="flex items-center gap-1 md:gap-2 shrink-0">
                 <button onClick={() => insertLinePrefix('# ')} className="p-1.5 text-slate-400 hover:text-white transition-all font-bold text-xs">H1</button>
                 <button onClick={() => insertLinePrefix('## ')} className="p-1.5 text-slate-400 hover:text-white transition-all font-bold text-xs">H2</button>
