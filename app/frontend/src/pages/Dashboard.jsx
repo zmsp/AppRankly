@@ -437,7 +437,7 @@ export default function Dashboard({
           </div>
 
           <div className="flex items-center gap-2 w-full sm:w-auto">
-            <div className="inline-flex items-center p-1 rounded-lg bg-slate-950/80 border border-white/10 text-xs gap-1 flex-1 sm:flex-none">
+            <div className="inline-flex items-center p-1 rounded-lg bg-slate-950/80 border border-white/10 text-xs gap-1 flex-1 sm:flex-none overflow-x-auto no-scrollbar max-w-full">
               {[
                 { id: 'all', title: 'All Apps', count: projects.length || 0, icon: LayoutGrid, activeColor: 'text-accent-blue border-accent-blue/40 bg-accent-blue/15' },
                 { id: 'apple', title: 'Apple Store', count: projects.filter(p => p.platform === 'apple').length || 0, icon: AppleStoreIcon, activeColor: 'text-sky-300 border-sky-500/40 bg-sky-500/15' },
@@ -457,7 +457,7 @@ export default function Dashboard({
                       }
                     }}
                     className={clsx(
-                      "flex-1 sm:flex-none flex items-center justify-center space-x-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer border select-none",
+                      "flex-1 sm:flex-none flex items-center justify-center space-x-1.5 px-2.5 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer border select-none whitespace-nowrap shrink-0",
                       isSelected
                         ? `${tab.activeColor} shadow-sm font-bold`
                         : "border-transparent text-slate-400 hover:text-slate-200 hover:bg-white/5"

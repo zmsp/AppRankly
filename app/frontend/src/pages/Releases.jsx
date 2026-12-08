@@ -483,7 +483,7 @@ export default function Releases({
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Latest Tracked Build</span>
             {metadataLatestVersion.isScraped && (
-              <span className="text-[9px] bg-amber-500/10 border border-amber-500/30 text-amber-300 px-1.5 py-0.5 rounded-full font-semibold">
+              <span className="text-[9px] bg-amber-500/10 border border-amber-500/30 text-amber-300 px-1.5 py-0.5 rounded-full font-semibold whitespace-nowrap shrink-0">
                 Store Metadata
               </span>
             )}
