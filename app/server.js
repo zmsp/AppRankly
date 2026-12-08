@@ -243,6 +243,7 @@ app.get("/api/analytics/revenue", authenticate, (req, res) => {
 
 app.get("/api/status", (req, res) => res.json({ status: "healthy", timestamp: new Date().toISOString() }));
 app.get("/healthz", (req, res) => res.json({ status: "ok", version: require("./package.json").version || "1.0.0", uptime: Math.round(process.uptime()), dbOpen: true }));
+app.get("/mcp.js", (req, res) => res.type("application/javascript").sendFile(path.join(__dirname, "mcp.js")));
 
 // --- Public Smart Redirect for Campaign Attribution Links ---
 app.get("/l/:slug", (req, res) => {

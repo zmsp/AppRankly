@@ -5,6 +5,7 @@ const { extractNgrams, getLocalKeywordSuggestions } = require('../lib/aso/sugges
 const { computeRankSwing, runScheduledRankCheck, getRankHistory } = require('../lib/aso/rankTracker');
 const { diffCompetitorSnapshots, checkCompetitorChangelogs, getCompetitorChangelog } = require('../lib/aso/competitorChangelog');
 const { getLocalizationMatrix } = require('../lib/aso/localizationMatrix');
+const { handleJsonRpc } = require('../mcp');
 
 async function runTests() {
   console.log('Testing Local-Only Google/Android ASO Features...');
@@ -123,6 +124,88 @@ async function runTests() {
   assert(matrix.length > 0);
   const brRow = matrix.find(m => m.country === 'br');
   assert(brRow && brRow.organicInstalls === 5000 && brRow.opportunityScore > 0, 'Brazil should rank with 5000 organic installs');
+
+  // 7. MCP Server JSON-RPC (initialize, tools/list, add_keywords, list_keywords, remove_keywords)
+  const initResp = await handleJsonRpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+  assert.strictEqual(initResp.result.serverInfo.name, 'apprankly-aso');
+
+  const listResp = await handleJsonRpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  assert(listResp.result.tools.some(t => t.name === 'add_keywords'));
+  assert(listResp.result.tools.some(t => t.name === 'check_keyword_difficulty'));
+
+  const addResp = await handleJsonRpc({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'tools/call',
+    params: {
+      name: 'add_keywords',
+      arguments: { packageName: testPkg, platform: 'play', keywords: ['pomodoro', 'deep work', 'pomodoro'], tracked: true }
+    }
+  });
+  const addData = JSON.parse(addResp.result.content[0].text);
+  assert.strictEqual(addData.totalAdded, 2, 'Should add 2 unique keywords and skip duplicate');
+
+  const kwListResp = await handleJsonRpc({
+    jsonrpc: '2.0',
+    id: 4,
+    method: 'tools/call',
+    params: { name: 'list_keywords', arguments: { packageName: testPkg, trackedOnly: true } }
+  });
+  const kwListData = JSON.parse(kwListResp.result.content[0].text);
+  assert(kwListData.keywords.some(k => k.term === 'deep work'));
+
+  const rmResp = await handleJsonRpc({
+    jsonrpc: '2.0',
+    id: 5,
+    method: 'tools/call',
+    params: { name: 'remove_keywords', arguments: { packageName: testPkg, keywords: ['pomodoro', 'deep work'] } }
+  });
+  const rmData = JSON.parse(rmResp.result.content[0].text);
+  assert.strictEqual(rmData.removed, 2);
+
+  // 8. MCP Server Remote HTTP Mode (APPRANKLY_URL + login + add_keywords)
+  const http = require('http');
+  const receivedCalls = [];
+  const mockServer = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      receivedCalls.push({ method: req.method, url: req.url, auth: req.headers.authorization, body: body ? JSON.parse(body) : null });
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/api/auth/login') {
+        res.end(JSON.stringify({ token: 'mock_jwt_123' }));
+      } else if (req.url === '/api/aso/keywords/add') {
+        const parsed = JSON.parse(body || '{}');
+        res.end(JSON.stringify({ success: true, keyword: { id: 99, term: parsed.term } }));
+      } else {
+        res.statusCode = 404;
+        res.end(JSON.stringify({ error: 'Not found' }));
+      }
+    });
+  });
+  await new Promise(resolve => mockServer.listen(0, '127.0.0.1', resolve));
+  const port = mockServer.address().port;
+  try {
+    const remoteResp = await handleJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 6,
+        method: 'tools/call',
+        params: {
+          name: 'add_keywords',
+          arguments: { packageName: testPkg, platform: 'play', keywords: ['habit tracker'] }
+        }
+      },
+      { url: `http://127.0.0.1:${port}`, password: 'secret' }
+    );
+    const remoteData = JSON.parse(remoteResp.result.content[0].text);
+    assert.strictEqual(remoteData.totalAdded, 1);
+    assert.strictEqual(receivedCalls[0].url, '/api/auth/login');
+    assert.strictEqual(receivedCalls[1].url, '/api/aso/keywords/add');
+    assert.strictEqual(receivedCalls[1].auth, 'Bearer mock_jwt_123');
+  } finally {
+    mockServer.close();
+  }
 
   // Cleanup test rows
   db.prepare('DELETE FROM aso_competitor_changelog WHERE package_name = ?').run(testPkg);

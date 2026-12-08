@@ -320,6 +320,132 @@ npm run cache:clear   # Drop cached timeline states to force total downstream ca
 
 ---
 
+## MCP Server (Antigravity / AI Agents)
+
+AppRankly includes a zero-dependency stdio MCP server ([app/mcp.js](app/mcp.js)) that connects AI agents (Antigravity, Claude Desktop, Cursor) to your AppRankly server over HTTP or local SQLite.
+
+### Exposed Tools
+- `list_apps` — List tracked apps from config and SQLite
+- `list_keywords` / `add_keywords` / `remove_keywords` — Manage tracked keywords per app and store
+- `check_keyword_difficulty` — Estimate keyword competition locally from top search results
+- `suggest_keywords` — Mine untracked keyword ideas from metadata, competitors, and autocomplete
+- `check_ranks` / `get_rank_history` — Run rank checks and fetch history + `>= 5` rank swing alerts
+- `get_competitor_changelog` — View tracked competitor title, subtitle, price, version, icon, and screenshot changes
+- `get_localization_matrix` — Rank untranslated Play storefronts by organic installs and keyword gaps
+
+### Antigravity Configuration (`~/.gemini/antigravity/mcp_config.json`)
+
+**Option 1 — Download standalone MCP client from your running server (zero repo clone, zero `npm install`):**
+```bash
+curl -fsSL https://your-apprankly-server.com/mcp.js -o ~/.apprankly-mcp.js
+```
+
+Then add to `~/.gemini/antigravity/mcp_config.json` (single-password admin auth — omit `APPRANKLY_USERNAME`):
+
+```json
+{
+  "mcpServers": {
+    "apprankly-aso": {
+      "command": "node",
+      "args": [
+        "/Users/YOUR_USER/.apprankly-mcp.js"
+      ],
+      "env": {
+        "APPRANKLY_URL": "https://your-apprankly-server.com",
+        "APPRANKLY_PASSWORD": "your-admin-password"
+      },
+      "trust": true
+    }
+  }
+}
+```
+
+**Option 2 — Run via `npx` without cloning:**
+```json
+{
+  "mcpServers": {
+    "apprankly-aso": {
+      "command": "npx",
+      "args": ["-y", "github:zmsp/AppRankly"],
+      "env": {
+        "APPRANKLY_URL": "https://your-apprankly-server.com",
+        "APPRANKLY_PASSWORD": "your-admin-password"
+      },
+      "trust": true
+    }
+  }
+}
+```
+
+- **Team User Auth**: Also set `"APPRANKLY_USERNAME": "your-username"` if using a multi-tenant team account.
+- **Pre-issued JWT**: Set `"APPRANKLY_TOKEN"` instead of `"APPRANKLY_PASSWORD"`.
+- **Direct Local DB**: Omit `APPRANKLY_URL` to read/write local SQLite directly.
+
+---
+
+## MCP Server (Antigravity / AI Agents)
+
+AppRankly includes a zero-dependency stdio MCP server ([app/mcp.js](app/mcp.js)) that connects AI agents (Antigravity, Claude Desktop, Cursor) to your AppRankly server over HTTP or local SQLite.
+
+### Exposed Tools
+- `list_apps` — List tracked apps from config and SQLite
+- `list_keywords` / `add_keywords` / `remove_keywords` — Manage tracked keywords per app and store
+- `check_keyword_difficulty` — Estimate keyword competition locally from top search results
+- `suggest_keywords` — Mine untracked keyword ideas from metadata, competitors, and autocomplete
+- `check_ranks` / `get_rank_history` — Run rank checks and fetch history + `>= 5` rank swing alerts
+- `get_competitor_changelog` — View tracked competitor title, subtitle, price, version, icon, and screenshot changes
+- `get_localization_matrix` — Rank untranslated Play storefronts by organic installs and keyword gaps
+
+### Antigravity Configuration (`~/.gemini/antigravity/mcp_config.json`)
+
+**Option 1 — Download standalone MCP client from your running server (zero repo clone, zero `npm install`):**
+```bash
+curl -fsSL https://your-apprankly-server.com/mcp.js -o ~/.apprankly-mcp.js
+```
+
+Then add to `~/.gemini/antigravity/mcp_config.json` (single-password admin auth — omit `APPRANKLY_USERNAME`):
+
+```json
+{
+  "mcpServers": {
+    "apprankly-aso": {
+      "command": "node",
+      "args": [
+        "/Users/YOUR_USER/.apprankly-mcp.js"
+      ],
+      "env": {
+        "APPRANKLY_URL": "https://your-apprankly-server.com",
+        "APPRANKLY_PASSWORD": "your-admin-password"
+      },
+      "trust": true
+    }
+  }
+}
+```
+
+**Option 2 — Run via `npx` without cloning:**
+```json
+{
+  "mcpServers": {
+    "apprankly-aso": {
+      "command": "npx",
+      "args": ["-y", "github:zmsp/AppRankly"],
+      "env": {
+        "APPRANKLY_URL": "https://your-apprankly-server.com",
+        "APPRANKLY_PASSWORD": "your-admin-password"
+      },
+      "trust": true
+    }
+  }
+}
+```
+
+- **Team User Auth**: Also set `"APPRANKLY_USERNAME": "your-username"` if using a multi-tenant team account.
+- **Pre-issued JWT**: Set `"APPRANKLY_TOKEN"` instead of `"APPRANKLY_PASSWORD"`.
+- **Direct Local DB**: Omit `APPRANKLY_URL` to read/write local SQLite directly.
+
+---
+
 ## Architecture & Tech Stack
 
 * **Backend Application Core**: Node.js 20+ alongside Express. Secured with JWT tokens. Employs zero-native dependency performance pipelines like `node:sqlite`, raw UTF-16 streaming buffers using Fast-CSV, and native cryptographic integrations signing asymmetric ES256 tokens for Apple integrations.
