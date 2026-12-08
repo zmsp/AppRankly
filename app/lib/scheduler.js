@@ -310,7 +310,7 @@ async function checkAndNotifyStats({ getBaseConfig, DATA_DIR, buildGoogleViewer,
     const appsWithChanges = updatedApps.filter(a => a.installs !== 0 || a.uninstalls !== 0 || (a.smartAlerts && a.smartAlerts.length > 0));
 
     if (appsWithChanges.length > 0) {
-      console.log(`[Scheduler] Discovered new stats changes for ${appsWithChanges.length} app(s). Broadcasting per-platform notifications...`);
+      console.log(`[Scheduler] Discovered new stats changes for ${appsWithChanges.length} app(s). Broadcasting combined digest notification...`);
       const appleApps = appsWithChanges.filter(a => a.platform === 'APPLE');
       const androidApps = appsWithChanges.filter(a => a.platform === 'GOOGLE' || a.platform === 'ANDROID');
 
@@ -330,43 +330,54 @@ async function checkAndNotifyStats({ getBaseConfig, DATA_DIR, buildGoogleViewer,
       const platformGroups = [
         { name: 'Apple App Store', tag: 'apple', apps: appleApps },
         { name: 'Google Play Store', tag: 'android', apps: androidApps }
-      ];
+      ].filter(g => g.apps && g.apps.length > 0);
+
+      const sections = [];
+      const activeTags = [];
+      let grandInstalls = 0;
+      let grandUninstalls = 0;
 
       for (const group of platformGroups) {
-        if (!group.apps || group.apps.length === 0) continue;
-
-        let combinedInstalls = 0;
-        let combinedUninstalls = 0;
+        let groupInstalls = 0;
+        let groupUninstalls = 0;
         group.apps.forEach(a => {
-          combinedInstalls += a.installs;
-          combinedUninstalls += a.uninstalls;
+          groupInstalls += a.installs;
+          groupUninstalls += a.uninstalls;
         });
+        grandInstalls += groupInstalls;
+        grandUninstalls += groupUninstalls;
+        activeTags.push(group.tag);
 
-        const title = group.apps.length === 1
-          ? `[${group.name}] ${group.apps[0].displayName}`
-          : `[${group.name}] Combined Stats (${group.apps.length} Apps)`;
+        sections.push(
+          `**${group.name} (${group.apps.length})** (+${groupInstalls} / -${groupUninstalls})\n` +
+          group.apps.map(formatApp).join('\n')
+        );
+      }
 
-        const message = `${group.apps.map(formatApp).join('\n')}\n\nCombined Total: +${combinedInstalls} installs, -${combinedUninstalls} uninstalls across ${group.apps.length} app(s)`;
+      const title = appsWithChanges.length === 1
+        ? `[${platformGroups[0].name}] ${appsWithChanges[0].displayName}`
+        : `AppRankly Stats Digest (${appsWithChanges.length} Apps)`;
 
-        const res = await broadcastAlert({
-          title,
-          message,
-          priority: 'high',
-          tags: `${group.tag},chart_with_upwards_trend,package`,
-          topic: ntfyTopic,
-          dataDir: DATA_DIR,
-          webhookUrl,
-          slackWebhookUrl: baseConfig.slackWebhookUrl || process.env.SLACK_WEBHOOK_URL,
-          telegram: baseConfig.telegram
-        });
+      const message = `${sections.join('\n\n')}\n\nTotal: +${grandInstalls} installs, -${grandUninstalls} uninstalls across ${appsWithChanges.length} app(s)`;
 
-        if (res.ntfyResult?.success || res.webhookResult?.success || res.slackResult?.success || res.telegramResult?.success) {
-          notificationsSent++;
-          for (const app of group.apps) {
-            details.push({ app: app.displayName, platform: app.platform, date: app.date, status: 'Notified' });
-            if (lastKnownStats[app.appKey]) {
-              lastKnownStats[app.appKey].lastNotifiedToday = todayDateStr;
-            }
+      const res = await broadcastAlert({
+        title,
+        message,
+        priority: 'high',
+        tags: `${activeTags.join(',')},chart_with_upwards_trend,package`,
+        topic: ntfyTopic,
+        dataDir: DATA_DIR,
+        webhookUrl,
+        slackWebhookUrl: baseConfig.slackWebhookUrl || process.env.SLACK_WEBHOOK_URL,
+        telegram: baseConfig.telegram
+      });
+
+      if (res.ntfyResult?.success || res.webhookResult?.success || res.slackResult?.success || res.telegramResult?.success) {
+        notificationsSent++;
+        for (const app of appsWithChanges) {
+          details.push({ app: app.displayName, platform: app.platform, date: app.date, status: 'Notified' });
+          if (lastKnownStats[app.appKey]) {
+            lastKnownStats[app.appKey].lastNotifiedToday = todayDateStr;
           }
         }
       }
