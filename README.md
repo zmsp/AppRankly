@@ -32,6 +32,7 @@ Features an **AI-Assisted ASO Studio** for zero-cost store autocomplete keyword 
 * [Authentication & Credentials Setup](#authentication--credentials-setup)
 * [Configuration Reference](#configuration-reference)
 * [Headless CLI Utility](#headless-cli-utility)
+* [MCP Server (Antigravity / AI Agents)](#mcp-server-antigravity--ai-agents)
 * [Architecture & Tech Stack](#architecture--tech-stack)
 * [Troubleshooting & FAQ](#troubleshooting--faq)
 * [Contributing & Support](#contributing)
@@ -171,13 +172,16 @@ npm run dev
 
 ## Key Features
 
-* 🎯 **Unified Cross-Platform Core**: Access installs, uninstalls, active devices, software upgrades, and country/device breakdowns across Google and Apple under one cohesive UI.
-* 🤖 **AI-Powered ASO Studio**: Autocomplete keyword mining, keyword rank checks, competitor parsing, metadata health checks, and review sentiment synthesis. Use **OpenAI, Anthropic, or Gemini** natively.
+* 🎯 **Unified Cross-Platform Core**: Access installs, uninstalls, active devices, software upgrades, revenue, and country/device breakdowns across Google and Apple under one cohesive UI.
+* 🤖 **AI-Powered ASO Studio & AskRankly 2.0**: Autocomplete keyword mining, keyword difficulty & rank checks, competitor changelog monitoring, localization matrix, metadata policy linter, and Text-to-SQL analyst. Use **OpenAI, Anthropic, or Gemini** natively.
+* 🎨 **Built-in Screenshot Studio**: Design App Store & Google Play promotional screenshots with device bezels, AI-generated copy, 1-click localization, live store previews, and PNG/ZIP export.
+* 📈 **Zero-SDK Growth Tools**: Smart redirect campaign links (`/c/:slug`) with click attribution and Purchasing Power Parity (PPP) pricing calculator across 30+ countries.
 * ⚡ **Zero-Dependency SQLite Cache**: Store historical metrics, aggregates, and expensive AI results safely inside `node:sqlite` so you never pay double API bills or redundant fetch times.
-* 📝 **Contextual Notebooks**: Save persistent notes per application to mark feature additions or marketing campaigns directly inline with data trends.
-* 🔔 **Background Scheduler & Push Notifications**: Automated cron sync cycles that broadcast performance thresholds to your phone using [ntfy.sh](https://ntfy.sh/) (free, privacy-preserving, and optional).
+* 📝 **Contextual Notebooks**: Save persistent notes per application (with optional `gitNotes` auto-sync) to mark feature additions or marketing campaigns directly inline with data trends.
+* 🔔 **Smart Alerts & Webhooks**: Automated cron sync cycles with single-digest store updates, anti-spam thresholds (`notifications`), and multi-channel delivery via [ntfy.sh](https://ntfy.sh/), Discord/generic webhooks, Slack, or Telegram.
 * 🚀 **Release Tracking**: Tag specific application releases or let the app auto-detect updates to trace impact visually across data timelines.
 * 🐙 **GitHub Repository & Ecosystem Tracking**: Monitor stars, forks, watchers, and open issues/PRs alongside daily package downloads (npm, PyPI, RubyGems, Docker) with historical trend modals and automated daily delta snapshots.
+* 🔌 **Zero-Dependency MCP Server**: Connect Antigravity, Claude Desktop, or Cursor directly to your AppRankly instance via stdio MCP ([app/mcp.js](app/mcp.js)).
 * 🛠 **Headless CLI Companion**: Pull data payloads, migrate states, or perform manual historical database backfills over custom chron ranges using a scriptable terminal tool.
 
 ---
@@ -238,20 +242,49 @@ Duplicate `example.config.json` inside your designated configuration target dire
   "keyFilePath_apple": "keys/apple_key.p8",
   "PlaystoreConsoleUrl": "https://play.google.com/console/u/0/developers/123456",
   "ntfyTopic": "",
+  "notifications": {
+    "enabled": true,
+    "events": {
+      "statsDigest": true,
+      "churnAnomaly": true,
+      "negativeReviews": true,
+      "rankSwings": true,
+      "githubGrowth": true
+    },
+    "minDailyInstalls": 0,
+    "minRankSwing": 5,
+    "maxNegativeReviewRating": 2,
+    "minCooldownMinutes": 0
+  },
+  "webhookUrl": "",
+  "slackWebhookUrl": "",
+  "telegram": {
+    "botToken": "",
+    "chatId": ""
+  },
   "refreshIntervalHours": 1,
   "statsCheckRangeDays": 30,
   "activeStartHour": 9,
   "activeEndHour": 20,
+  "timezone": "America/New_York",
+  "asoWatchCountries": ["us"],
   "appMetadata": {
     "com.example.app": { "consoleAppId": "123456" }
   },
+  "combinedApps": [
+    {
+      "name": "My Cross-Platform App",
+      "android": "com.example.app",
+      "ios": "com.example.app.ios"
+    }
+  ],
   "ignoredPackages": ["com.example.testapp"],
   "ai": {
     "defaultProvider": "openai",
     "providers": {
-      "openai":    { "apiKey": "sk-...", "model": "gpt-4.5-preview" },
-      "anthropic": { "apiKey": "sk-ant-...", "model": "claude-3-5-sonnet" },
-      "gemini":    { "apiKey": "...", "model": "gemini-1.5-flash" }
+      "openai":    { "apiKey": "sk-...", "model": "gpt-4o-mini" },
+      "anthropic": { "apiKey": "sk-ant-...", "model": "claude-3-5-haiku-latest" },
+      "gemini":    { "apiKey": "...", "model": "gemini-2.5-flash-lite" }
     }
   },
   "githubRepos": [
@@ -274,15 +307,27 @@ Duplicate `example.config.json` inside your designated configuration target dire
 | `projectID` | Google Play | The target identifier matching your Google Cloud Console project. | Optional |
 | `bucketName` | Google Play | Extracted Cloud Storage ID value containing metric exports. | Optional |
 | `keyFilePath` | Google Play | Relative directory reference parsing your Google IAM `.json` token file. | Optional |
+| `PlaystoreConsoleUrl` | Google Play | Base Play Console URL for deep-linking to app dashboards from the UI. | Optional |
 | `appleIssuerId` | App Store Connect | Universal API UUID extracted from your Connect keys management area. | Optional |
 | `appleKeyId` | App Store Connect | Explicit 10-character reference code matching your downloaded key token. | Optional |
+| `appleVendorId` | App Store Connect | 8-digit Apple Vendor Number for downloading sales and financial reports. | Optional |
 | `keyFilePath_apple` | App Store Connect | Relative directory reference parsing the generated `.p8` access key. | Optional |
-| `ntfyTopic` | Alert Framework | Unique secret path defining your subscription string. Leave empty `""` to turn off. | Optional |
+| `ntfyTopic` | Alert Framework | Unique secret path defining your ntfy.sh subscription string. Leave empty `""` to turn off. | Optional |
+| `notifications` | Alert Framework | Master `enabled` switch, per-event toggles (`statsDigest`, `churnAnomaly`, `negativeReviews`, `rankSwings`, `githubGrowth`), and anti-spam thresholds (`minDailyInstalls`, `minRankSwing`, `maxNegativeReviewRating`, `minCooldownMinutes`). | Optional |
+| `webhookUrl` | Alert Framework | Discord or generic webhook URL for daily briefs and alerts. | Optional |
+| `slackWebhookUrl` | Alert Framework | Dedicated Slack Incoming Webhook URL for channel alerts. | Optional |
+| `telegram` | Alert Framework | Object with `botToken` and `chatId` for Telegram bot alerts. | Optional |
 | `refreshIntervalHours` | Worker Lifecycle | Defines the lookup intervals checking for fresh metrics upstream. | Default: `1` |
 | `statsCheckRangeDays` | Data Aggregation | Window depth processing past timeline metrics during cron sync updates. | Default: `30` |
+| `activeStartHour` / `activeEndHour` | Worker Lifecycle | Local hours (`0`–`23`) when background checks and alerts are active. | Default: `9` / `20` |
+| `timezone` | Worker Lifecycle | Optional IANA timezone string (e.g. `America/New_York`, `UTC`) for active hours. | Server local time |
+| `asoWatchCountries` | ASO Scheduler | Array of 2-letter storefront codes checked during scheduled keyword rank tracking. | Default: `["us"]` |
+| `appMetadata` | Google Play | Per-package map storing `consoleAppId` for Play Console deep links. | Optional |
+| `combinedApps` | Cross-Platform | Array of `{ name, android, ios }` pairings to merge Android and iOS app stats. | Optional |
+| `ignoredPackages` | Filtering | Array of package names or bundle IDs excluded from metrics and alerts. | Optional |
 | `githubRepos` | Ecosystem Tracking | Array of GitHub repository URLs to poll and monitor for stars, forks, and package download volume. | Optional |
 | `gitNotes` | Version Control | Configuration for syncing local notes to a remote Git repository (GitHub/GitLab). | Optional |
-| `ai` | Optimization Lab | Object mappings storing keys and customized models across AI vendors. | Optional |
+| `ai` | Optimization Lab | Object mappings storing `defaultProvider`, API keys, and model IDs across OpenAI, Anthropic, and Gemini. | Optional |
 
 ---
 
@@ -321,69 +366,6 @@ npm run db:backfill   # Pull file archives historically (e.g., cli.js backfill -
 npm run db:status     # Output active table indices, row weight, and localized scope coverage
 npm run cache:clear   # Drop cached timeline states to force total downstream cache regeneration
 ```
-
----
-
-## MCP Server (Antigravity / AI Agents)
-
-AppRankly includes a zero-dependency stdio MCP server ([app/mcp.js](app/mcp.js)) that connects AI agents (Antigravity, Claude Desktop, Cursor) to your AppRankly server over HTTP or local SQLite.
-
-### Exposed Tools
-- `list_apps` — List tracked apps from config and SQLite
-- `list_keywords` / `add_keywords` / `remove_keywords` — Manage tracked keywords per app and store
-- `check_keyword_difficulty` — Estimate keyword competition locally from top search results
-- `suggest_keywords` — Mine untracked keyword ideas from metadata, competitors, and autocomplete
-- `check_ranks` / `get_rank_history` — Run rank checks and fetch history + `>= 5` rank swing alerts
-- `get_competitor_changelog` — View tracked competitor title, subtitle, price, version, icon, and screenshot changes
-- `get_localization_matrix` — Rank untranslated Play storefronts by organic installs and keyword gaps
-
-### Antigravity Configuration (`~/.gemini/antigravity/mcp_config.json`)
-
-**Option 1 — Download standalone MCP client from your running server (zero repo clone, zero `npm install`):**
-```bash
-curl -fsSL https://your-apprankly-server.com/mcp.js -o ~/.apprankly-mcp.js
-```
-
-Then add to `~/.gemini/antigravity/mcp_config.json` (single-password admin auth — omit `APPRANKLY_USERNAME`):
-
-```json
-{
-  "mcpServers": {
-    "apprankly-aso": {
-      "command": "node",
-      "args": [
-        "/Users/YOUR_USER/.apprankly-mcp.js"
-      ],
-      "env": {
-        "APPRANKLY_URL": "https://your-apprankly-server.com",
-        "APPRANKLY_PASSWORD": "your-admin-password"
-      },
-      "trust": true
-    }
-  }
-}
-```
-
-**Option 2 — Run via `npx` without cloning:**
-```json
-{
-  "mcpServers": {
-    "apprankly-aso": {
-      "command": "npx",
-      "args": ["-y", "github:zmsp/AppRankly"],
-      "env": {
-        "APPRANKLY_URL": "https://your-apprankly-server.com",
-        "APPRANKLY_PASSWORD": "your-admin-password"
-      },
-      "trust": true
-    }
-  }
-}
-```
-
-- **Team User Auth**: Also set `"APPRANKLY_USERNAME": "your-username"` if using a multi-tenant team account.
-- **Pre-issued JWT**: Set `"APPRANKLY_TOKEN"` instead of `"APPRANKLY_PASSWORD"`.
-- **Direct Local DB**: Omit `APPRANKLY_URL` to read/write local SQLite directly.
 
 ---
 
@@ -502,6 +484,11 @@ graph TD
 ---
 
 ## Troubleshooting & FAQ
+
+- **Google Play GCS 403 / Empty Reports:** Newly invited service accounts in Google Play Console can take up to **24 hours** for Cloud Storage permissions to propagate. Verify `bucketName` is only the ID after `gs://` (without trailing slashes).
+- **Apple App Store Connect Auth / Missing Revenue:** Ensure your API key has the **Sales and Reports** role, `appleVendorId` is set (8-digit Vendor Number from *Payments and Financial Reports*), and `keyFilePath_apple` points to the `.p8` file inside `config/keys/`.
+- **Docker / Unraid Permission Errors (`EACCES`):** The container runs as UID `1000`. Run `chown -R 1000:1000` on your mapped `config/` and `data/` directories.
+- **Node.js SQLite Errors Locally:** Local Node.js development requires Node 20+, with **Node 22.5+ recommended** for native `node:sqlite`.
 
 ---
 
