@@ -266,11 +266,11 @@ function App() {
           }}
         />
 
-        {/* Bottom Circular Loader */}
+        {/* Top-Right Compact Updating Pill */}
         {isWorking && (
-          <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-50 glass-card px-4 py-2 flex items-center space-x-3 pointer-events-none">
-            <div className="w-5 h-5 border-2 border-accent-blue border-t-transparent rounded-full animate-spin" />
-            <span className="text-sm font-medium text-white/80">Updating data...</span>
+          <div className="fixed top-16 right-4 z-50 glass-card px-3.5 py-1.5 flex items-center space-x-2 pointer-events-none shadow-lg">
+            <div className="w-4 h-4 border-2 border-accent-blue border-t-transparent rounded-full animate-spin" />
+            <span className="text-xs font-medium text-white/80">Updating data...</span>
           </div>
         )}
 
