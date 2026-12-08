@@ -18,7 +18,8 @@ export default function Releases({
   updateRelease,
   deleteRelease,
   autoDetectReleases,
-  fetchReleases
+  fetchReleases,
+  isDemoMode = false
 }) {
   // Find active project from global selection
   const activeProject = useMemo(() => {
@@ -335,13 +336,14 @@ export default function Releases({
     if (Array.isArray(dimensionStats) && dimensionStats.length > 0) {
       return dimensionStats;
     }
+    if (!isDemoMode) return [];
     return [
       { label: metadataLatestVersion.version + ' (Latest)', activeDevices: 84300, percentage: '65.6%' },
       { label: 'v2.3.1', activeDevices: 28400, percentage: '22.1%' },
       { label: 'v2.3.0', activeDevices: 11200, percentage: '8.7%' },
       { label: 'v2.2.0', activeDevices: 4550, percentage: '3.6%' }
     ];
-  }, [dimensionStats, metadataLatestVersion]);
+  }, [dimensionStats, metadataLatestVersion, isDemoMode]);
 
   return (
     <div className="space-y-6 pb-16">
@@ -596,6 +598,11 @@ export default function Releases({
           <span className="text-xs text-slate-400">Distribution across active devices</span>
         </div>
 
+        {versionBreakdown.length === 0 ? (
+          <div className="p-6 rounded-xl bg-white/5 border border-white/5 text-center text-xs text-slate-400">
+            No version adoption data available for this selection.
+          </div>
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 pt-2">
           {versionBreakdown.slice(0, 4).map((vb, idx) => {
             const pctVal = parseFloat(vb.percentage || '0') || Math.round((vb.activeDevices / (stats?.currentlyActiveDevices || 128450)) * 100);
@@ -623,6 +630,7 @@ export default function Releases({
             );
           })}
         </div>
+        )}
       </div>
 
       {/* Releases Event Log Table */}
