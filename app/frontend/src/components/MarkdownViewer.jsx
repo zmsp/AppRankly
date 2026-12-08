@@ -54,6 +54,22 @@ export default function MarkdownViewer({ content = '', className = '' }) {
         continue;
       }
 
+      // Image: ![alt](url)
+      const imageMatch = remaining.match(/^!\[([^\]]*)\]\(([^)]+)\)/);
+      if (imageMatch) {
+        elements.push(
+          <img
+            key={key++}
+            src={imageMatch[2]}
+            alt={imageMatch[1]}
+            loading="lazy"
+            className="max-w-full h-auto rounded-lg border border-white/10 my-2"
+          />
+        );
+        remaining = remaining.slice(imageMatch[0].length);
+        continue;
+      }
+
       // Link: [title](url)
       const linkMatch = remaining.match(/^\[([^\]]+)\]\(([^)]+)\)/);
       if (linkMatch) {
@@ -73,7 +89,7 @@ export default function MarkdownViewer({ content = '', className = '' }) {
       }
 
       // Next plain text character chunk up to next special char
-      const nextSpecial = remaining.search(/[`*_\[]/);
+      const nextSpecial = remaining.search(/[`*_\[!]/);
       if (nextSpecial === -1) {
         elements.push(<span key={key++}>{remaining}</span>);
         break;
