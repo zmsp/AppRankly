@@ -27,7 +27,8 @@ function clsx(...classes) {
 const PROVIDER_PRESET_MODELS = {
   gemini: [
     { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash (Latest Flash / Recommended)' },
-    { id: 'gemini-3.8-flash-lite', name: 'Gemini 3.8 Flash Lite (Latest Lite / Fast)' },
+    { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite (Recommended Lightweight)' },
+    { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash-Lite' },
     { id: 'gemini-3.8-pro', name: 'Gemini 3.8 Pro (Advanced Reasoning)' },
     { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash' },
     { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash Lite' },
@@ -204,7 +205,7 @@ function AsoAppSwitcher({ projects, activeProject, isAllScope, platform, onSelec
     active ? "bg-indigo-600 text-white ring-1 ring-indigo-400/40" : "text-slate-400 hover:text-white hover:bg-white/5"
   );
   return (
-    <div className="flex items-center gap-2 overflow-x-auto custom-scrollbar p-1.5 bg-slate-900/60 rounded-2xl border border-white/10" role="tablist" aria-label="Select app">
+    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar p-1.5 bg-slate-900/60 rounded-2xl border border-white/10" role="tablist" aria-label="Select app">
       <button id="aso-switch-all" role="tab" aria-selected={isAllScope} onClick={() => go(null)} className={pill(isAllScope)}>
         <LayoutGrid size={14} />
         <span>All Apps</span>
@@ -1369,7 +1370,7 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
       </div>
 
       {/* Sub-Navigation Tabs Bar */}
-      <div className="flex items-center gap-2 overflow-x-auto custom-scrollbar p-1.5 bg-slate-900/60 rounded-2xl border border-white/10">
+      <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-900/60 rounded-2xl border border-white/10">
         {[
           { id: 'audit', label: 'Overview & Audit', icon: Shield, badge: asoData?.lastAudit ? `${asoData.lastAudit.score}/100` : null },
           { id: 'keywords', label: 'Keyword Discovery', icon: Search, badge: (asoData?.keywords || []).length },
