@@ -431,6 +431,15 @@ const CONFIG_DOCS_GROUPS = [
         example: '"my_secret_apprankly_alerts"'
       },
       {
+        name: 'notifications',
+        platform: 'Notifications',
+        required: false,
+        default: 'All events enabled, 0 cooldown',
+        summary: 'Filter which alert events send notifications and set anti-spam thresholds.',
+        description: 'Object controlling notifications.enabled, notifications.events (statsDigest, churnAnomaly, negativeReviews, rankSwings, githubGrowth), minDailyInstalls, minRankSwing, maxNegativeReviewRating, and minCooldownMinutes.',
+        example: '{ "enabled": true, "minDailyInstalls": 10, "minRankSwing": 10, "minCooldownMinutes": 60 }'
+      },
+      {
         name: 'refreshIntervalHours',
         platform: 'Scheduler',
         required: false,
@@ -1078,6 +1087,20 @@ export default function Config({ authToken, isStaticMode, isDemoMode, fetchAiSta
           keyFilePath: 'keys/service_account.json',
           PlaystoreConsoleUrl: 'https://play.google.com/console/u/0/developers/0000000000000000000',
           ntfyTopic: '',
+          notifications: {
+            enabled: true,
+            events: {
+              statsDigest: true,
+              churnAnomaly: true,
+              negativeReviews: true,
+              rankSwings: true,
+              githubGrowth: true
+            },
+            minDailyInstalls: 0,
+            minRankSwing: 5,
+            maxNegativeReviewRating: 2,
+            minCooldownMinutes: 0
+          },
           refreshIntervalHours: 1,
           statsCheckRangeDays: 30,
           activeStartHour: 9,
@@ -1088,9 +1111,9 @@ export default function Config({ authToken, isStaticMode, isDemoMode, fetchAiSta
           ai: {
             defaultProvider: 'openai',
             providers: {
-              openai: { apiKey: '', model: 'gpt-5-nano' },
+              openai: { apiKey: '', model: 'gpt-4o-mini' },
               anthropic: { apiKey: '', model: 'claude-haiku-4-5-20251001' },
-              gemini: { apiKey: '', model: 'gemini-3.8-flash' }
+              gemini: { apiKey: '', model: 'gemini-2.5-flash' }
             }
           }
         }];
@@ -1663,6 +1686,110 @@ export default function Config({ authToken, isStaticMode, isDemoMode, fetchAiSta
 
             </div>
 
+            {/* Notification Rules & Anti-Spam Filters */}
+            <div className="p-4 bg-white/3 rounded-xl border border-white/10 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-bold text-white">Notification Rules &amp; Anti-Spam</h4>
+                  <p className="text-[11px] text-white/50">Control which events trigger ntfy/webhook alerts and set minimum thresholds</p>
+                </div>
+                <label className="inline-flex items-center space-x-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={entry.notifications?.enabled !== false}
+                    onChange={e => updateEntry('notifications', { ...(entry.notifications || {}), enabled: e.target.checked })}
+                    className="w-4 h-4 rounded border-white/20 bg-white/5 text-accent-blue focus:ring-accent-blue"
+                  />
+                  <span className="text-xs font-semibold text-white/80">
+                    {entry.notifications?.enabled !== false ? 'Alerts Enabled' : 'Alerts Paused'}
+                  </span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+                {[
+                  { key: 'statsDigest', label: 'Daily Stats Digest' },
+                  { key: 'churnAnomaly', label: 'Churn Anomalies' },
+                  { key: 'negativeReviews', label: 'Negative Reviews' },
+                  { key: 'rankSwings', label: 'ASO Rank Swings' },
+                  { key: 'githubGrowth', label: 'GitHub Growth' }
+                ].map(ev => {
+                  const checked = entry.notifications?.events?.[ev.key] !== false;
+                  return (
+                    <label
+                      key={ev.key}
+                      className={`flex items-center space-x-2 px-3 py-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                        checked
+                          ? 'bg-accent-blue/10 border-accent-blue/30 text-white'
+                          : 'bg-white/2 border-white/10 text-white/40'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={e => updateEntry('notifications', {
+                          ...(entry.notifications || {}),
+                          events: { ...(entry.notifications?.events || {}), [ev.key]: e.target.checked }
+                        })}
+                        className="w-3.5 h-3.5 rounded border-white/20 bg-white/5 text-accent-blue focus:ring-accent-blue"
+                      />
+                      <span className="font-medium truncate">{ev.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                <Field
+                  label="Min Daily Installs"
+                  hint="Skip stats digest below this install count (0 = any)"
+                >
+                  <Input
+                    type="number"
+                    value={entry.notifications?.minDailyInstalls ?? 0}
+                    onChange={v => updateEntry('notifications', { ...(entry.notifications || {}), minDailyInstalls: v === '' ? 0 : Math.max(0, Number(v)) })}
+                    placeholder="0"
+                  />
+                </Field>
+                <Field
+                  label="Min Rank Swing"
+                  hint="Minimum keyword position change to alert (default: 5)"
+                >
+                  <Input
+                    type="number"
+                    value={entry.notifications?.minRankSwing ?? 5}
+                    onChange={v => updateEntry('notifications', { ...(entry.notifications || {}), minRankSwing: v === '' ? 5 : Math.max(1, Number(v)) })}
+                    placeholder="5"
+                  />
+                </Field>
+                <Field
+                  label="Max Review Stars"
+                  hint="Alert on reviews at or below this rating"
+                >
+                  <select
+                    value={entry.notifications?.maxNegativeReviewRating ?? 2}
+                    onChange={e => updateEntry('notifications', { ...(entry.notifications || {}), maxNegativeReviewRating: Number(e.target.value) })}
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-accent-blue transition-colors text-white"
+                  >
+                    <option value={1} className="bg-slate-900 text-white">1★ Only</option>
+                    <option value={2} className="bg-slate-900 text-white">1–2★ (Default)</option>
+                    <option value={3} className="bg-slate-900 text-white">1–3★</option>
+                  </select>
+                </Field>
+                <Field
+                  label="Cooldown (Minutes)"
+                  hint="Min minutes between alerts per event type (0 = off)"
+                >
+                  <Input
+                    type="number"
+                    value={entry.notifications?.minCooldownMinutes ?? 0}
+                    onChange={v => updateEntry('notifications', { ...(entry.notifications || {}), minCooldownMinutes: v === '' ? 0 : Math.max(0, Number(v)) })}
+                    placeholder="0"
+                  />
+                </Field>
+              </div>
+            </div>
+
             <div className="p-3.5 bg-white/3 rounded-xl border border-white/5 text-[11px] text-white/50 space-y-1">
               <div className="font-bold text-white/70 flex items-center space-x-1.5">
                 <Clock size={13} className="text-accent-blue" />
@@ -1672,7 +1799,9 @@ export default function Config({ authToken, isStaticMode, isDemoMode, fetchAiSta
                 Auto-refresh polls store APIs every <span className="text-white/80 font-semibold">{entry.refreshIntervalHours || 1}h</span> between <span className="text-white/80 font-semibold">{entry.activeStartHour !== undefined ? entry.activeStartHour : 9}:00</span> and <span className="text-white/80 font-semibold">{entry.activeEndHour !== undefined ? entry.activeEndHour : 20}:00</span> <span className="text-white/60">({entry.timezone ? `Timezone: ${entry.timezone}` : `Server Timezone: ${schedulerStatus?.config?.serverTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone}`})</span>, checking the past <span className="text-white/80 font-semibold">{entry.statsCheckRangeDays || 30} days</span>.
               </p>
               <p className="pt-0.5">
-                {entry.ntfyTopic && entry.ntfyTopic.trim() ? (
+                {entry.notifications?.enabled === false ? (
+                  <span className="text-amber-400 font-semibold">⏸️ Scheduled notifications PAUSED (notifications.enabled = false)</span>
+                ) : entry.ntfyTopic && entry.ntfyTopic.trim() ? (
                   <span className="text-emerald-400 font-semibold">✓ Push alerts ACTIVE via ntfy.sh topic "{entry.ntfyTopic.trim()}"</span>
                 ) : (
                   <span className="text-amber-400/80">⚠️ Push alerts OFF (ntfyTopic is empty). Set a topic to receive mobile/desktop notifications when stats refresh.</span>
@@ -1914,7 +2043,7 @@ export default function Config({ authToken, isStaticMode, isDemoMode, fetchAiSta
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <Field label="OpenAI Model" hint="Select or enter model ID">
                     <select
-                      value={entry.ai?.providers?.openai?.model || 'gpt-5-nano'}
+                      value={entry.ai?.providers?.openai?.model || 'gpt-4o-mini'}
                       onChange={e => {
                         const currentAi = entry.ai || {};
                         const providers = currentAi.providers || {};
@@ -1926,9 +2055,9 @@ export default function Config({ authToken, isStaticMode, isDemoMode, fetchAiSta
                       }}
                       className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-accent-blue transition-colors text-white"
                     >
-                      <option value="gpt-5-nano" className="bg-slate-900 text-white">gpt-5-nano (Lightweight / Ultra-fast)</option>
-                      <option value="gpt-4.1-nano" className="bg-slate-900 text-white">gpt-4.1-nano (Balanced)</option>
-                      <option value="gpt-4o-mini" className="bg-slate-900 text-white">gpt-4o-mini</option>
+                      <option value="gpt-4o-mini" className="bg-slate-900 text-white">gpt-4o-mini (Recommended)</option>
+                      <option value="gpt-4.1-mini" className="bg-slate-900 text-white">gpt-4.1-mini</option>
+                      <option value="gpt-4.1-nano" className="bg-slate-900 text-white">gpt-4.1-nano (Ultra-fast)</option>
                       <option value="gpt-4o" className="bg-slate-900 text-white">gpt-4o (Flagship Multimodal)</option>
                       <option value="o3-mini" className="bg-slate-900 text-white">o3-mini (Reasoning)</option>
                       <option value="o1" className="bg-slate-900 text-white">o1 (Complex Reasoning)</option>
@@ -2022,7 +2151,7 @@ export default function Config({ authToken, isStaticMode, isDemoMode, fetchAiSta
                     platform="ai"
                     payload={{
                       provider: 'gemini',
-                      model: entry.ai?.providers?.gemini?.model || 'gemini-3.8-flash',
+                      model: entry.ai?.providers?.gemini?.model || 'gemini-2.5-flash',
                       apiKey: entry.ai?.providers?.gemini?.apiKey
                     }}
                     authToken={authToken}
@@ -2033,7 +2162,7 @@ export default function Config({ authToken, isStaticMode, isDemoMode, fetchAiSta
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <Field label="Gemini Model" hint="Select model ID">
                     <select
-                      value={entry.ai?.providers?.gemini?.model || 'gemini-3.8-flash'}
+                      value={entry.ai?.providers?.gemini?.model || 'gemini-2.5-flash'}
                       onChange={e => {
                         const currentAi = entry.ai || {};
                         const providers = currentAi.providers || {};
@@ -2045,15 +2174,10 @@ export default function Config({ authToken, isStaticMode, isDemoMode, fetchAiSta
                       }}
                       className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-accent-blue transition-colors text-white"
                     >
-                      <option value="gemini-3.8-flash" className="bg-slate-900 text-white">gemini-3.8-flash (Latest Flash / Recommended)</option>
-                      <option value="gemini-3.5-flash-lite" className="bg-slate-900 text-white">gemini-3.5-flash-lite (Recommended Lightweight)</option>
-                      <option value="gemini-3.1-flash-lite" className="bg-slate-900 text-white">gemini-3.1-flash-lite</option>
-                      <option value="gemini-3.8-pro" className="bg-slate-900 text-white">gemini-3.8-pro (Advanced Reasoning)</option>
-                      <option value="gemini-2.5-flash" className="bg-slate-900 text-white">gemini-2.5-flash</option>
+                      <option value="gemini-2.5-flash" className="bg-slate-900 text-white">gemini-2.5-flash (Recommended)</option>
                       <option value="gemini-2.5-flash-lite" className="bg-slate-900 text-white">gemini-2.5-flash-lite (Balanced Lite)</option>
-                      <option value="gemini-2.5-pro" className="bg-slate-900 text-white">gemini-2.5-pro</option>
+                      <option value="gemini-2.5-pro" className="bg-slate-900 text-white">gemini-2.5-pro (Advanced Reasoning)</option>
                       <option value="gemini-2.0-flash" className="bg-slate-900 text-white">gemini-2.0-flash</option>
-                      <option value="gemini-2.0-flash-exp" className="bg-slate-900 text-white">gemini-2.0-flash-exp</option>
                       <option value="gemini-1.5-flash" className="bg-slate-900 text-white">gemini-1.5-flash</option>
                       <option value="gemini-1.5-pro" className="bg-slate-900 text-white">gemini-1.5-pro (Complex Reasoning)</option>
                     </select>

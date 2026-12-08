@@ -7,13 +7,11 @@ import MarkdownViewer from './MarkdownViewer';
 import { apiFetch } from '../lib/api';
 
 const DEFAULT_MODEL_OPTIONS = [
-  { id: 'gemini:gemini-3.8-flash', name: 'Google (Gemini 3.8 Flash - Latest)', provider: 'gemini', model: 'gemini-3.8-flash' },
-  { id: 'gemini:gemini-3.5-flash-lite', name: 'Google (Gemini 3.5 Flash-Lite - Recommended Lightweight)', provider: 'gemini', model: 'gemini-3.5-flash-lite' },
-  { id: 'gemini:gemini-3.1-flash-lite', name: 'Google (Gemini 3.1 Flash-Lite)', provider: 'gemini', model: 'gemini-3.1-flash-lite' },
-  { id: 'gemini:gemini-2.5-flash-lite', name: 'Google (Gemini 2.5 Flash Lite)', provider: 'gemini', model: 'gemini-2.5-flash-lite' },
-  { id: 'gemini:gemini-3.8-pro', name: 'Google (Gemini 3.8 Pro)', provider: 'gemini', model: 'gemini-3.8-pro' },
-  { id: 'openai:gpt-5-nano', name: 'OpenAI (GPT-5 nano)', provider: 'openai', model: 'gpt-5-nano' },
+  { id: 'gemini:gemini-2.5-flash', name: 'Google (Gemini 2.5 Flash - Recommended)', provider: 'gemini', model: 'gemini-2.5-flash' },
+  { id: 'gemini:gemini-2.5-flash-lite', name: 'Google (Gemini 2.5 Flash-Lite)', provider: 'gemini', model: 'gemini-2.5-flash-lite' },
+  { id: 'gemini:gemini-2.5-pro', name: 'Google (Gemini 2.5 Pro)', provider: 'gemini', model: 'gemini-2.5-pro' },
   { id: 'openai:gpt-4o-mini', name: 'OpenAI (GPT-4o mini)', provider: 'openai', model: 'gpt-4o-mini' },
+  { id: 'openai:gpt-4.1-nano', name: 'OpenAI (GPT-4.1 nano)', provider: 'openai', model: 'gpt-4.1-nano' },
   { id: 'openai:gpt-4o', name: 'OpenAI (GPT-4o)', provider: 'openai', model: 'gpt-4o' },
   { id: 'anthropic:claude-3-7-sonnet-latest', name: 'Anthropic (Claude 3.7 Sonnet)', provider: 'anthropic', model: 'claude-3-7-sonnet-latest' },
   { id: 'anthropic:claude-haiku-4-5-20251001', name: 'Anthropic (Claude Haiku 4.5)', provider: 'anthropic', model: 'claude-haiku-4-5-20251001' },
@@ -62,7 +60,7 @@ export default function AskRankly({
 
   // Derive model options from aiStatus if available
   const [modelOptions, setModelOptions] = useState(DEFAULT_MODEL_OPTIONS);
-  const [selectedModelId, setSelectedModelId] = useState('gemini:gemini-3.8-flash');
+  const [selectedModelId, setSelectedModelId] = useState('gemini:gemini-2.5-flash');
 
   useEffect(() => {
     if (aiStatus?.providers) {

@@ -38,9 +38,9 @@ export function calculateHealthBreakdown(stats) {
     !['apple', 'appstore', 'ios'].includes(stats.platform?.toLowerCase()) &&
     !['apple', 'appstore', 'ios'].includes(stats.store?.toLowerCase());
 
-  // 2. Install-to-Uninstall Ratio (Only evaluated when uninstall metrics exist)
-  if (hasUninstallData) {
-    const dailyInstalls = stats.totalDailyUserInstalls || 1;
+  // 2. Install-to-Uninstall Ratio (Only evaluated when uninstall metrics and install/uninstall activity exist)
+  if (hasUninstallData && (stats.totalDailyUserInstalls > 0 || stats.totalDailyUserUninstalls > 0 || installs > 0)) {
+    const dailyInstalls = stats.totalDailyUserInstalls || 0;
     const uninstalls = stats.totalDailyUserUninstalls || 0;
     const ratio = uninstalls === 0 ? 5 : (dailyInstalls / uninstalls);
     const ratioWeight = 20;
@@ -116,8 +116,8 @@ export function calculateHealthBreakdown(stats) {
   }
 
   // Fallback if totalWeight is 0 but app has active userbase/installs
-  if (totalWeight === 0) return { score: installs > 0 ? 75 : 0, signals };
-  return { score: Math.round((score / totalWeight) * 100), signals };
+  if (totalWeight === 0) return { score: installs > 0 ? 75 : 0, signals, insufficientData: signals.length < 3 };
+  return { score: Math.round((score / totalWeight) * 100), signals, insufficientData: signals.length < 3 };
 }
 
 export function getHealthBand(score) {

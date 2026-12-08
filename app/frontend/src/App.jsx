@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Routes, Route, useNavigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import Sidebar from './components/Sidebar';
@@ -9,6 +9,7 @@ import AuthOverlay from './components/AuthOverlay';
 import DemoPopup from './components/DemoPopup';
 import { useAppState } from './hooks/useAppState';
 import { findProject, getProjectUrlSegment } from './lib/projectUtils';
+import { apiFetch } from './lib/api';
 
 // Lazy-loaded routes and modals for fast initial load
 const Analytics = React.lazy(() => import('./pages/Analytics'));
@@ -23,6 +24,7 @@ const CommandPaletteModal = React.lazy(() => import('./components/CommandPalette
 const KeyboardShortcutsModal = React.lazy(() => import('./components/KeyboardShortcutsModal'));
 const QuickNotesModal = React.lazy(() => import('./components/QuickNotesModal'));
 const FloatingAssistant = React.lazy(() => import('./components/FloatingAssistant'));
+const ChangelogModal = React.lazy(() => import('./components/ChangelogModal'));
 
 const RouteFallback = () => (
   <div className="flex-1 flex items-center justify-center min-h-[300px]">
@@ -36,9 +38,77 @@ function App() {
   });
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [isAssistantOpen, setIsAssistantOpen] = useState(false);
+  const [isChangelogOpen, setIsChangelogOpen] = useState(false);
+  const [isNewVersionChangelog, setIsNewVersionChangelog] = useState(false);
+  const [changelogLoading, setChangelogLoading] = useState(false);
+  const [changelogData, setChangelogData] = useState({
+    currentVersion: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '',
+    repoUrl: 'https://github.com/zmsp/AppRankly',
+    releases: [],
+    error: null,
+  });
+  const hasCheckedChangelogRef = useRef(false);
 
   const navigate = useNavigate();
   const state = useAppState();
+
+  const fetchChangelog = useCallback(async (forceRefresh = false) => {
+    setChangelogLoading(true);
+    try {
+      const url = forceRefresh ? '/api/changelog?refresh=1' : '/api/changelog';
+      const res = await apiFetch(url, {}, state.authToken, state.isStaticMode);
+      const data = await res.json();
+      setChangelogData(prev => ({
+        currentVersion: data.currentVersion || prev.currentVersion,
+        repoUrl: data.repoUrl || prev.repoUrl,
+        releases: Array.isArray(data.releases) ? data.releases : prev.releases,
+        error: data.error || null,
+      }));
+      return data;
+    } catch (err) {
+      setChangelogData(prev => ({ ...prev, error: err.message || 'Failed to load changelog' }));
+      return null;
+    } finally {
+      setChangelogLoading(false);
+    }
+  }, [state.authToken, state.isStaticMode]);
+
+  // Check for version change once user is authenticated (or in demo/noPass mode)
+  useEffect(() => {
+    const canShow = Boolean(state.authToken || state.isDemoMode || state.noPass);
+    if (!canShow || hasCheckedChangelogRef.current) return;
+    hasCheckedChangelogRef.current = true;
+
+    let cancelled = false;
+    (async () => {
+      const data = await fetchChangelog(false);
+      if (cancelled || !data?.currentVersion) return;
+      const lastSeen = localStorage.getItem('apprankly_last_seen_version');
+      if (lastSeen !== data.currentVersion) {
+        setIsNewVersionChangelog(true);
+        setIsChangelogOpen(true);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [state.authToken, state.isDemoMode, state.noPass, fetchChangelog]);
+
+  const handleCloseChangelog = useCallback(() => {
+    setIsChangelogOpen(false);
+    setIsNewVersionChangelog(false);
+    if (changelogData.currentVersion) {
+      localStorage.setItem('apprankly_last_seen_version', changelogData.currentVersion);
+    }
+  }, [changelogData.currentVersion]);
+
+  const handleOpenChangelog = useCallback(() => {
+    setIsNewVersionChangelog(false);
+    setIsChangelogOpen(true);
+    if (!changelogData.releases?.length) {
+      fetchChangelog(false);
+    }
+  }, [changelogData.releases, fetchChangelog]);
 
   const activeProject = findProject(state.projects, state.selectedProjectIndex, state.platform);
   const lastDataDate = state.stats?.lastDate || (state.stats?.dailyTrends?.length > 0 ? state.stats.dailyTrends[state.stats.dailyTrends.length - 1].date : null);
@@ -124,6 +194,8 @@ function App() {
       <Sidebar
         collapsed={sidebarCollapsed}
         setCollapsed={setSidebarCollapsed}
+        appVersion={changelogData.currentVersion}
+        onOpenChangelog={handleOpenChangelog}
         {...state}
       />
 
@@ -140,6 +212,8 @@ function App() {
           isSidebarOpen={!sidebarCollapsed}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
           onOpenShortcuts={() => setIsShortcutsOpen(true)}
+          onToggleAssistant={() => setIsAssistantOpen(prev => !prev)}
+          isAssistantOpen={isAssistantOpen}
           {...state}
         />
 
@@ -160,7 +234,7 @@ function App() {
           onOpenQuickNotes={() => state.setQuickNotesOpen(true)}
         />
 
-        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-4 md:p-8 pb-24 md:pb-28 custom-scrollbar">
+        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-4 md:p-8 pb-12 custom-scrollbar">
           <React.Suspense fallback={<RouteFallback />}>
             <Routes>
               <Route path="/" element={<Dashboard {...state} viewMode="overview" />} />
@@ -206,6 +280,23 @@ function App() {
               refreshData={state.refreshData}
               switchToDemoMode={state.switchToDemoMode}
               openShortcutsHelp={() => setIsShortcutsOpen(true)}
+              openChangelog={handleOpenChangelog}
+            />
+          </React.Suspense>
+        )}
+
+        {isChangelogOpen && (
+          <React.Suspense fallback={null}>
+            <ChangelogModal
+              isOpen={isChangelogOpen}
+              onClose={handleCloseChangelog}
+              currentVersion={changelogData.currentVersion}
+              repoUrl={changelogData.repoUrl}
+              releases={changelogData.releases}
+              loading={changelogLoading}
+              error={changelogData.error}
+              onRefresh={() => fetchChangelog(true)}
+              isNewVersion={isNewVersionChangelog}
             />
           </React.Suspense>
         )}
@@ -231,6 +322,8 @@ function App() {
 
         <React.Suspense fallback={null}>
           <FloatingAssistant
+            isOpen={isAssistantOpen}
+            onClose={() => setIsAssistantOpen(false)}
             sendNoteAiChat={state.sendNoteAiChat}
             projects={state.projects}
             stats={state.stats}

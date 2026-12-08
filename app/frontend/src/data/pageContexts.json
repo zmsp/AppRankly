@@ -33,10 +33,19 @@
     "title": "Store ASO Hub",
     "description": "App Store Optimization workspace for keyword research, metadata optimization, and conversion improvement.",
     "suggestedPrompts": [
-      "Generate a list of high-intent ASO keywords based on my app's core features",
+      "Audit my lowest-converting keywords",
       "Optimize my app title and subtitle to maximize keyword visibility",
       "Draft a compelling, conversion-focused app store description from my feature list",
       "What quick experiments can I run to improve my store listing conversion rate?"
+    ]
+  },
+  "/screenshots": {
+    "title": "Screenshot Studio",
+    "description": "App Store and Google Play screenshot designer, AI copy generator, and multi-language localizer.",
+    "suggestedPrompts": [
+      "Write punchy 4-word headlines for my first 3 screenshots",
+      "What value propositions convert best in screenshot #1?",
+      "Suggest localized copy adaptations for Spanish and Japanese markets"
     ]
   },
   "/releases": {
@@ -80,7 +89,7 @@
     ]
   },
   "/glossary": {
-    "title": "Industry Glossary",
+    "title": "Metrics Glossary",
     "description": "Comprehensive reference for App Store, Google Play, ASO, and Mobile Analytics terminology.",
     "suggestedPrompts": [
       "Explain the exact definition of ASO conversion rate and how it's calculated",

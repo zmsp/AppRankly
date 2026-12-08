@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Tag, CheckCircle, Clock, Calendar, AlertTriangle, Plus, Edit2, Trash2, Sparkles, RefreshCw, Layers, X, Smartphone, ArrowUpRight, Filter, LineChart as LineChartIcon, BarChart2, Zap } from 'lucide-react';
 import { formatNumber } from '../lib/format';
 import TrendChart from '../components/TrendChart';
+import VersionAdoptionChart from '../components/VersionAdoptionChart';
 import { findProject, getProjectUrlSegment } from '../lib/projectUtils';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -13,20 +14,24 @@ export default function Releases({
   activeDimension,
   projects = [],
   selectedProjectIndex = 'all',
+  setSelectedProjectIndex,
   platform = 'all',
+  setPlatformAndProject,
   dateRange,
   addRelease,
   updateRelease,
   deleteRelease,
   autoDetectReleases,
   fetchReleases,
+  authToken,
+  isStaticMode = false,
   isDemoMode = false
 }) {
   // Find active project from global selection
   const activeProject = useMemo(() => {
     if (!selectedProjectIndex || selectedProjectIndex === 'all' || selectedProjectIndex === 'manual') return null;
     return findProject(projects, selectedProjectIndex, platform);
-  }, [projects, selectedProjectIndex]);
+  }, [projects, selectedProjectIndex, platform]);
 
   const [onlyInDateRange, setOnlyInDateRange] = useState(false);
   const [isLogarithmic, setIsLogarithmic] = useState(false);
@@ -155,7 +160,23 @@ export default function Releases({
   }, [stats?.releaseCorrelations, releases, effectivePackageName, effectivePlatform, onlyInDateRange, dateRange]);
 
   const sortedReleases = useMemo(() => {
-    return [...filteredReleases].reverse();
+    const parseVer = (v) => String(v || '').replace(/^v/i, '').split(/[.\-_+]/).map(n => parseInt(n, 10) || 0);
+    const compareVerDesc = (a, b) => {
+      const pa = parseVer(a);
+      const pb = parseVer(b);
+      const len = Math.max(pa.length, pb.length);
+      for (let i = 0; i < len; i++) {
+        const diff = (pb[i] || 0) - (pa[i] || 0);
+        if (diff !== 0) return diff;
+      }
+      return 0;
+    };
+    return [...filteredReleases].sort((a, b) => {
+      const da = String(a.releaseDate || a.date || '').substring(0, 10);
+      const db = String(b.releaseDate || b.date || '').substring(0, 10);
+      if (da !== db) return db.localeCompare(da);
+      return compareVerDesc(a.version || a.releaseName, b.version || b.releaseName);
+    });
   }, [filteredReleases]);
 
   // Date-filtered metrics calculation
@@ -185,7 +206,7 @@ export default function Releases({
     let bDayName = null;
     let bDayAvg = 0;
     if (stats?.weekdayAverages) {
-      let maxVal = -1;
+      let maxVal = 0;
       Object.entries(stats.weekdayAverages).forEach(([dayIdx, avg]) => {
         if (avg !== null && avg > maxVal) {
           maxVal = avg;
@@ -363,20 +384,32 @@ export default function Releases({
             <div className="flex items-center space-x-2">
               <select
                 className="bg-white/5 border border-white/10 text-xs text-white rounded-xl px-3 py-2 focus:outline-none focus:border-accent-blue appearance-none font-medium cursor-pointer"
-                value={selectedProjectIndex || 'all'}
+                value={activeProject ? `${activeProject.platform}:${getProjectUrlSegment(activeProject)}` : 'all'}
                 onChange={e => {
                   const val = e.target.value;
-                  if (setSelectedProjectIndex) {
-                    setSelectedProjectIndex(val);
+                  if (val === 'all') {
+                    if (setPlatformAndProject) setPlatformAndProject('all', 'all');
+                    else setSelectedProjectIndex?.('all');
+                    return;
+                  }
+                  const [plat, ...rest] = val.split(':');
+                  const seg = rest.join(':');
+                  if (setPlatformAndProject) {
+                    setPlatformAndProject(plat, seg);
+                  } else {
+                    setSelectedProjectIndex?.(seg);
                   }
                 }}
               >
                 <option value="all" className="bg-slate-900 text-white">Show All Apps ({projects.length})</option>
-                {projects.map(p => (
-                  <option key={p.index} value={getProjectUrlSegment(p)} className="bg-slate-900 text-white">
-                    {p.name} ({p.platform === 'apple' ? 'iOS' : 'Android'})
-                  </option>
-                ))}
+                {projects.map(p => {
+                  const seg = getProjectUrlSegment(p);
+                  return (
+                    <option key={`${p.platform}-${p.index}-${seg}`} value={`${p.platform}:${seg}`} className="bg-slate-900 text-white">
+                      {p.name} ({p.platform === 'apple' ? 'iOS' : 'Android'})
+                    </option>
+                  );
+                })}
               </select>
             </div>
           )}
@@ -526,7 +559,7 @@ export default function Releases({
             {bestDayName ? bestDayName : 'N/A'}
           </p>
           <p className="text-[11px] text-slate-400">
-            {bestDayName ? `Installs peak on ${bestDayName} (~${Math.round(bestDayAvg)}/day)` : 'Requires trend data to compute'}
+            {bestDayName ? `Installs peak on ${bestDayName} (~${Math.round(bestDayAvg)}/day)` : 'No install activity in selected period'}
           </p>
         </div>
       </div>
@@ -580,6 +613,8 @@ export default function Releases({
               packageName={effectivePackageName}
               hasUninstallData={stats.hasUninstallData}
               isLogarithmic={isLogarithmic}
+              forecast={stats?.linearForecast}
+              anomalies={stats?.retentionBenchmarks?.churnAnomalies}
             />
           </div>
         ) : (
@@ -588,6 +623,17 @@ export default function Releases({
           </div>
         )}
       </div>
+
+      {/* Version Adoption & Pre/Post Impact Charts */}
+      <VersionAdoptionChart
+        packageName={effectivePackageName}
+        platform={effectivePlatform}
+        dateRange={dateRange}
+        releases={sortedReleases}
+        authToken={authToken}
+        isStaticMode={isStaticMode}
+        isDemoMode={isDemoMode}
+      />
 
       {/* Version Adoption Breakdown Card */}
       <div className="glass-card p-6 border border-white/10 space-y-4">

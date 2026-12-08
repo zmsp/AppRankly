@@ -700,10 +700,38 @@ class PackageUtils {
         })
         .on("end", () => {
           const results = Array.from(statsMap.values())
-            .sort((a, b) => b.activeDevices - a.activeDevices)
-            .slice(0, 15);
+            .sort((a, b) => b.activeDevices - a.activeDevices);
           resolve(results);
         });
+    });
+  }
+
+  parseDimensionSeriesFile(fileName, startDate, endDate) {
+    return new Promise((resolve, reject) => {
+      const rows = [];
+      let headers = null;
+
+      const content = this.readFileContent(fileName);
+      csv.parseString(content)
+        .on("error", error => reject(error))
+        .on("data", row => {
+          if (!headers) {
+            headers = this.getHeaderIndexes(row);
+            return;
+          }
+          const date = row[headers.date];
+          if (!date) return;
+          const formattedDate = date.includes('-') ? date : `${date.substring(0, 4)}-${date.substring(4, 6)}-${date.substring(6, 8)}`;
+          if (startDate && formattedDate < startDate) return;
+          if (endDate && formattedDate > endDate) return;
+
+          const label = row[headers.label];
+          if (!label || !label.trim()) return;
+          const activeDevices = headers.activeDevices !== -1 ? getParsedInt(row[headers.activeDevices]) : 0;
+          const dailyInstalls = headers.dailyInstalls !== -1 ? getParsedInt(row[headers.dailyInstalls]) : 0;
+          rows.push({ date: formattedDate, label: label.trim(), activeDevices, dailyInstalls });
+        })
+        .on("end", () => resolve(rows));
     });
   }
 }

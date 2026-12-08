@@ -15,11 +15,16 @@ import DimensionChart from '../components/DimensionChart';
 import NetGrowthChart from '../components/NetGrowthChart';
 import UpgradesChart from '../components/UpgradesChart';
 import ActiveDevicesChart from '../components/ActiveDevicesChart';
-import AllPlatformDashboard from '../components/AllPlatformDashboard';
+import AllPlatformDashboard, { PlatformSplitCard } from '../components/AllPlatformDashboard';
+import GitHubReposTracker from '../components/GitHubReposTracker';
 import ChartPanel from '../components/ChartPanel';
+import ActivityHeatmapCard from '../components/ActivityHeatmapCard';
+import MilestonePaceCard from '../components/MilestonePaceCard';
+import AppMomentumLeaderboard from '../components/AppMomentumLeaderboard';
+import PortfolioPulseStrip from '../components/PortfolioPulseStrip';
 import { calculateHealthBreakdown } from '../lib/healthScore';
 import SkeletonDashboard from '../components/SkeletonDashboard';
-import { findProject, getProjectUrlSegment } from '../lib/projectUtils';
+import { findProject, getProjectUrlSegment, groupProjectsByPair } from '../lib/projectUtils';
 import { formatNumber } from '../lib/format';
 import AppIcon from '../components/AppIcon';
 import {
@@ -135,6 +140,7 @@ export default function Dashboard({
   selectedProjectIndex,
   setSelectedProjectIndex,
   authToken,
+  dateRange,
   isStaticMode,
   isDemoMode,
   refreshData,
@@ -239,6 +245,12 @@ export default function Dashboard({
   const filteredProjects = useMemo(() => (
     platform === 'all' ? projects : projects.filter(p => p.platform === platform)
   ), [platform, projects]);
+
+  const overviewGridProjects = useMemo(() => (
+    platform === 'all'
+      ? groupProjectsByPair(projects, pairings?.paired || pairings)
+      : filteredProjects
+  ), [platform, projects, filteredProjects, pairings]);
 
   const activeProject = useMemo(() => (
     findProject(projects, selectedProjectIndex, platform)
@@ -475,7 +487,7 @@ export default function Dashboard({
           </div>
         </div>
 
-        {/* Platform Overview Stat Cards & Portfolio Performance Grid */}
+        {/* 1. Top Platform Overview Stat Cards */}
         <AllPlatformDashboard
           projects={projects}
           filteredProjects={filteredProjects}
@@ -488,9 +500,48 @@ export default function Dashboard({
           authToken={authToken}
           isStaticMode={isStaticMode}
           isDemoMode={isDemoMode}
+          showSplit={false}
+          showPortfolioGrid={false}
+          showGithub={false}
         />
 
-        {/* Combined Portfolio Installs & Dimension Analysis */}
+        {/* 2. Portfolio Pulse: Store Ratings & Revenue */}
+        <PortfolioPulseStrip
+          stats={stats}
+          dateRange={dateRange}
+          authToken={authToken}
+          isStaticMode={isStaticMode}
+          isDemoMode={isDemoMode}
+          platform={platform}
+          selectedProjectIndex={selectedProjectIndex}
+        />
+
+        {/* 3. App Momentum Leaderboard & Next Milestone Pace */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-7">
+            <AppMomentumLeaderboard
+              appTrends={stats.appTrends}
+              projects={projects}
+              onSelectProject={setSelectedProjectIndex}
+            />
+          </div>
+          <div className="lg:col-span-5">
+            <MilestonePaceCard stats={stats} />
+          </div>
+        </div>
+
+        {/* 4. Daily Activity Heatmap (Streaks & Intensity) */}
+        <ActivityHeatmapCard dailyTrends={stats.dailyTrends} />
+
+        {/* 5. Portfolio Performance Grid (Per-App Sparklines) */}
+        <PortfolioSmallMultiples
+          projects={overviewGridProjects}
+          rawAppCount={filteredProjects.length}
+          appTrends={stats?.appTrends || {}}
+          onSelectProject={setSelectedProjectIndex}
+        />
+
+        {/* 6. Combined Portfolio Installs & Dimension Analysis */}
         <div id="trend-chart" className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 glass-card p-4 sm:p-6 min-h-[400px]">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-4 border-b border-white/5">
@@ -535,6 +586,7 @@ export default function Dashboard({
               <CombinedInstallsChart
                 dailyTrends={stats.dailyTrends}
                 appTrends={stats.appTrends}
+                projects={projects}
                 isLogarithmic={isLogarithmic}
               />
             </div>
@@ -546,12 +598,12 @@ export default function Dashboard({
               <h3 className="text-base sm:text-lg font-bold">Dimension Analysis</h3>
               <p className="text-xs text-slate-400">Portfolio breakdown by {activeDimension.replace('_', ' ')}</p>
             </div>
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap bg-white/5 p-1 rounded-xl mb-6 gap-1">
+            <div className="grid grid-cols-2 sm:grid-cols-4 bg-white/5 p-1 rounded-xl mb-6 gap-1">
               {['country', 'os_version', 'app_version', 'device'].map((dim) => (
                 <button
                   key={dim}
                   onClick={() => setActiveDimension(dim)}
-                  className={`sm:flex-1 py-1.5 px-2 text-[10px] font-bold rounded-lg transition-all cursor-pointer ${
+                  className={`py-1.5 px-1.5 text-[10px] font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap truncate ${
                     activeDimension === dim ? 'bg-white/10 text-white border border-white/10' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -565,20 +617,52 @@ export default function Dashboard({
           </div>
         </div>
 
-        {/* Aggregated Secondary Performance Trends */}
+        {/* 7. Daily Platform Mix (iOS vs Android) */}
+        <PlatformSplitCard projects={projects} stats={stats} platform={platform} />
+
+        {/* 8. Secondary Performance Trends */}
         <div id="active-chart" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          <ChartPanel title="Daily Net Growth" total={netGrowthTotal} avg={netGrowthAvg}>
+          <ChartPanel
+            title="Daily Net Growth"
+            total={netGrowthTotal}
+            avg={netGrowthAvg}
+            csvData={{
+              headers: ['date', 'netGrowth'],
+              rows: (stats.dailyTrends || []).map(d => [d.date, d.netGrowth ?? 0])
+            }}
+          >
             <NetGrowthChart data={stats.dailyTrends} />
           </ChartPanel>
-          <ChartPanel title="Daily Upgrades" total={upgradesTotal} avg={upgradesAvg}>
+          <ChartPanel
+            title="Daily Upgrades"
+            total={upgradesTotal}
+            avg={upgradesAvg}
+            csvData={{
+              headers: ['date', 'upgrades'],
+              rows: (stats.dailyTrends || []).map(d => [d.date, d.upgrades ?? 0])
+            }}
+          >
             <UpgradesChart data={stats.dailyTrends} />
           </ChartPanel>
-          <ChartPanel title="Active Devices Trend" total={activeDevicesMax} avg={activeDevicesAvg} label1="Max" label2="Avg">
+          <ChartPanel
+            title="Active Devices Trend"
+            total={activeDevicesMax}
+            avg={activeDevicesAvg}
+            label1="Max"
+            label2="Avg"
+            csvData={{
+              headers: ['date', 'activeDevices'],
+              rows: (stats.dailyTrends || []).map(d => [d.date, d.activeDevices ?? 0])
+            }}
+          >
             <ActiveDevicesChart data={stats.dailyTrends} />
           </ChartPanel>
         </div>
 
-        {/* Welcome & Feature Discovery Section */}
+        {/* 9. GitHub Repository Tracking (OSS Niche Metrics) */}
+        <GitHubReposTracker authToken={authToken} isStaticMode={isStaticMode || isDemoMode} />
+
+        {/* 10. Workspace Feature Discovery */}
         {renderFeatureDiscoverySection()}
 
         {error && (
@@ -639,7 +723,7 @@ export default function Dashboard({
 
         <div className="flex items-center gap-3 shrink-0">
           <button
-            onClick={() => setSelectedProjectIndex('all')}
+            onClick={() => (setPlatformAndProject ? setPlatformAndProject('all', 'all') : setSelectedProjectIndex('all'))}
             className="text-xs font-semibold px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <LayoutGrid size={14} />
@@ -790,14 +874,19 @@ export default function Dashboard({
               <CombinedInstallsChart
                 dailyTrends={stats.dailyTrends}
                 appTrends={stats.appTrends}
+                projects={projects}
                 isLogarithmic={isLogarithmic}
               />
             ) : (
               <TrendChart
                 data={stats.dailyTrends}
+                releases={releases}
                 platform={platform}
+                packageName={activeProject?.packageName}
                 hasUninstallData={hasUninstallData}
                 isLogarithmic={isLogarithmic}
+                forecast={stats.linearForecast}
+                anomalies={stats.retentionBenchmarks?.churnAnomalies}
                 onSelectPoint={(point) => setSelectedDrilldownPoint(point)}
               />
             )}
@@ -810,12 +899,12 @@ export default function Dashboard({
             <h3 className="text-base sm:text-lg font-bold">Dimension Analysis</h3>
             <p className="text-xs text-slate-400">Breakdown by {activeDimension.replace('_', ' ')}</p>
           </div>
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap bg-white/5 p-1 rounded-xl mb-6 gap-1">
+          <div className="grid grid-cols-2 sm:grid-cols-4 bg-white/5 p-1 rounded-xl mb-6 gap-1">
             {['country', 'os_version', 'app_version', 'device'].map((dim) => (
               <button
                 key={dim}
                 onClick={() => setActiveDimension(dim)}
-                className={`sm:flex-1 py-1.5 px-2 text-[10px] font-bold rounded-lg transition-all ${
+                className={`py-1.5 px-1.5 text-[10px] font-bold rounded-lg transition-all whitespace-nowrap truncate ${
                   activeDimension === dim ? 'bg-white/10 text-white border border-white/10' : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -831,13 +920,39 @@ export default function Dashboard({
 
       {/* Secondary Trends */}
       <div id="active-chart" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        <ChartPanel title="Daily Net Growth" total={netGrowthTotal} avg={netGrowthAvg}>
+        <ChartPanel
+          title="Daily Net Growth"
+          total={netGrowthTotal}
+          avg={netGrowthAvg}
+          csvData={{
+            headers: ['date', 'netGrowth'],
+            rows: (stats.dailyTrends || []).map(d => [d.date, d.netGrowth ?? 0])
+          }}
+        >
           <NetGrowthChart data={stats.dailyTrends} />
         </ChartPanel>
-        <ChartPanel title="Daily Upgrades" total={upgradesTotal} avg={upgradesAvg}>
+        <ChartPanel
+          title="Daily Upgrades"
+          total={upgradesTotal}
+          avg={upgradesAvg}
+          csvData={{
+            headers: ['date', 'upgrades'],
+            rows: (stats.dailyTrends || []).map(d => [d.date, d.upgrades ?? 0])
+          }}
+        >
           <UpgradesChart data={stats.dailyTrends} />
         </ChartPanel>
-        <ChartPanel title="Active Devices Trend" total={activeDevicesMax} avg={activeDevicesAvg} label1="Max" label2="Avg">
+        <ChartPanel
+          title="Active Devices Trend"
+          total={activeDevicesMax}
+          avg={activeDevicesAvg}
+          label1="Max"
+          label2="Avg"
+          csvData={{
+            headers: ['date', 'activeDevices'],
+            rows: (stats.dailyTrends || []).map(d => [d.date, d.activeDevices ?? 0])
+          }}
+        >
           <ActiveDevicesChart data={stats.dailyTrends} />
         </ChartPanel>
       </div>

@@ -15,9 +15,18 @@ export default function Sparkline({
 
   if (seriesList.length === 0) return null;
 
+  const normalizePoints = (raw) => {
+    if (!Array.isArray(raw) || raw.length === 0) return [];
+    // If a 2-day sparkline drops from >0 to an incomplete/zero trailing day, exclude the trailing zero so it doesn't look like a crash
+    if (raw.length === 2 && raw[0] > 0 && raw[1] === 0) {
+      return [raw[0], raw[0]];
+    }
+    return raw.length === 1 ? [raw[0], raw[0]] : raw;
+  };
+
   let allValues = [];
   seriesList.forEach(s => {
-    const pts = s.data.length === 1 ? [s.data[0], s.data[0]] : s.data;
+    const pts = normalizePoints(s.data);
     allValues.push(...pts);
   });
 
@@ -56,7 +65,7 @@ export default function Sparkline({
       {/* Area fills for lines that request fill */}
       {seriesList.map((series, idx) => {
         if (!series.showFill && !series.fillGradientId) return null;
-        const pointsData = series.data.length === 1 ? [series.data[0], series.data[0]] : series.data;
+        const pointsData = normalizePoints(series.data);
         const pts = pointsData.map((val, i) => {
           const x = (i / (pointsData.length - 1)) * width;
           const y = range === 0 ? height / 2 : (height - 6) - ((val - min) / range) * (height - 12) + 3;
@@ -76,12 +85,45 @@ export default function Sparkline({
 
       {/* Polyline Strokes */}
       {seriesList.map((series, idx) => {
-        const pointsData = series.data.length === 1 ? [series.data[0], series.data[0]] : series.data;
-        const pointsStr = pointsData.map((val, i) => {
+        const pointsData = normalizePoints(series.data);
+        const hasTrailingIncompleteZero = !series.isDashed && pointsData.length > 2 && pointsData[pointsData.length - 1] === 0 && pointsData[pointsData.length - 2] > 0;
+        const coords = pointsData.map((val, i) => {
           const x = (i / (pointsData.length - 1)) * width;
           const y = range === 0 ? height / 2 : (height - 6) - ((val - min) / range) * (height - 12) + 3;
-          return `${x},${y}`;
-        }).join(' ');
+          return { x, y };
+        });
+
+        if (hasTrailingIncompleteZero) {
+          const solidStr = coords.slice(0, -1).map(c => `${c.x},${c.y}`).join(' ');
+          const tailStr = coords.slice(-2).map(c => `${c.x},${c.y}`).join(' ');
+          return (
+            <g key={`stroke-${idx}`}>
+              <polyline
+                fill="none"
+                stroke={series.color || color}
+                strokeWidth={series.strokeWidth || strokeWidth}
+                strokeOpacity={series.opacity ?? 1}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+                points={solidStr}
+              />
+              <polyline
+                fill="none"
+                stroke={series.color || color}
+                strokeWidth={series.strokeWidth || strokeWidth}
+                strokeDasharray="3 3"
+                strokeOpacity={(series.opacity ?? 1) * 0.65}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+                points={tailStr}
+              />
+            </g>
+          );
+        }
+
+        const pointsStr = coords.map(c => `${c.x},${c.y}`).join(' ');
 
         return (
           <polyline

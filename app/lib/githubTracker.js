@@ -619,13 +619,18 @@ function getRepoHistory(url, { db, dataDir, days = 30 }) {
   return enriched;
 }
 
+const DEFAULT_GITHUB_REPOS = ['https://github.com/zmsp/AppRankly'];
+
 /**
  * Normalizes the list of github repo URLs configured in config.
  * Supports string URLs and objects with url property.
+ * Falls back to DEFAULT_GITHUB_REPOS when githubRepos is not configured.
  */
 function getConfiguredRepos(baseConfig) {
-  if (!baseConfig) return [];
-  const rawList = baseConfig.githubRepos || (Array.isArray(baseConfig) ? baseConfig[0]?.githubRepos : null) || [];
+  if (!baseConfig) return [...DEFAULT_GITHUB_REPOS];
+  const entry = Array.isArray(baseConfig) ? baseConfig[0] : baseConfig;
+  if (!entry || !('githubRepos' in entry)) return [...DEFAULT_GITHUB_REPOS];
+  const rawList = entry.githubRepos;
   if (!Array.isArray(rawList)) return [];
 
   const seen = new Set();
@@ -696,7 +701,9 @@ async function checkAndSendGrowthNotification(stats, prevRecord, baseConfig, DAT
       dataDir: DATA_DIR,
       webhookUrl: baseConfig?.webhookUrl || process.env.WEBHOOK_URL,
       slackWebhookUrl: baseConfig?.slackWebhookUrl || process.env.SLACK_WEBHOOK_URL,
-      telegram: baseConfig?.telegram
+      telegram: baseConfig?.telegram,
+      baseConfig,
+      eventType: 'githubGrowth'
     });
     console.log(`[GitHubTracker] Sent growth notification for ${stats.name}: +${deltaStars} stars, +${deltaDownloads} pulls/downloads.`);
     return true;
@@ -875,7 +882,9 @@ async function pollAllConfiguredRepos({ getBaseConfig, DATA_DIR, db, force = fal
         dataDir: DATA_DIR,
         webhookUrl: baseConfig?.webhookUrl || process.env.WEBHOOK_URL,
         slackWebhookUrl: baseConfig?.slackWebhookUrl || process.env.SLACK_WEBHOOK_URL,
-        telegram: baseConfig?.telegram
+        telegram: baseConfig?.telegram,
+        baseConfig,
+        eventType: 'githubGrowth'
       });
 
       notificationsSent = 1;
@@ -973,6 +982,7 @@ function getTrackedReposSummary({ getBaseConfig, DATA_DIR, db, days = 30 }) {
 }
 
 module.exports = {
+  DEFAULT_GITHUB_REPOS,
   parseGitHubUrl,
   fetchGitHubStats,
   saveDailySnapshot,

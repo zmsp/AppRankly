@@ -213,7 +213,7 @@ export default function QuickNotesModal({
                   {appPlatform}
                 </span>
               </div>
-              <p className="text-xs text-slate-400 truncate">{pkgName}</p>
+              <p className="text-xs text-slate-400 truncate">{pkgName === 'all' ? 'Portfolio-wide notes' : pkgName}</p>
             </div>
           </div>
 

@@ -234,7 +234,9 @@ async function checkAndNotifyStats({ getBaseConfig, DATA_DIR, buildGoogleViewer,
               topic: ntfyTopic,
               webhookUrl,
               slackWebhookUrl: baseConfig.slackWebhookUrl || process.env.SLACK_WEBHOOK_URL,
-              telegram: baseConfig.telegram
+              telegram: baseConfig.telegram,
+              baseConfig,
+              eventType: 'churnAnomaly'
             }).catch(e => console.error('[Scheduler] Anomaly alert error:', e.message));
           }
         }
@@ -360,24 +362,32 @@ async function checkAndNotifyStats({ getBaseConfig, DATA_DIR, buildGoogleViewer,
 
       const message = `${sections.join('\n\n')}\n\nTotal: +${grandInstalls} installs, -${grandUninstalls} uninstalls across ${appsWithChanges.length} app(s)`;
 
-      const res = await broadcastAlert({
-        title,
-        message,
-        priority: 'high',
-        tags: `${activeTags.join(',')},chart_with_upwards_trend,package`,
-        topic: ntfyTopic,
-        dataDir: DATA_DIR,
-        webhookUrl,
-        slackWebhookUrl: baseConfig.slackWebhookUrl || process.env.SLACK_WEBHOOK_URL,
-        telegram: baseConfig.telegram
-      });
+      const minDailyInstalls = Number(baseConfig.notifications?.minDailyInstalls || 0);
+      const hasSmartAlerts = appsWithChanges.some(a => a.smartAlerts && a.smartAlerts.length > 0);
+      if (minDailyInstalls > 0 && grandInstalls < minDailyInstalls && !hasSmartAlerts && !options.force) {
+        console.log(`[Scheduler] Skipping stats digest: +${grandInstalls} installs below minDailyInstalls (${minDailyInstalls}).`);
+      } else {
+        const res = await broadcastAlert({
+          title,
+          message,
+          priority: 'high',
+          tags: `${activeTags.join(',')},chart_with_upwards_trend,package`,
+          topic: ntfyTopic,
+          dataDir: DATA_DIR,
+          webhookUrl,
+          slackWebhookUrl: baseConfig.slackWebhookUrl || process.env.SLACK_WEBHOOK_URL,
+          telegram: baseConfig.telegram,
+          baseConfig,
+          eventType: 'statsDigest'
+        });
 
-      if (res.ntfyResult?.success || res.webhookResult?.success || res.slackResult?.success || res.telegramResult?.success) {
-        notificationsSent++;
-        for (const app of appsWithChanges) {
-          details.push({ app: app.displayName, platform: app.platform, date: app.date, status: 'Notified' });
-          if (lastKnownStats[app.appKey]) {
-            lastKnownStats[app.appKey].lastNotifiedToday = todayDateStr;
+        if ((!res.ntfyResult?.skipped && res.ntfyResult?.success) || res.webhookResult?.success || res.slackResult?.success || res.telegramResult?.success) {
+          notificationsSent++;
+          for (const app of appsWithChanges) {
+            details.push({ app: app.displayName, platform: app.platform, date: app.date, status: 'Notified' });
+            if (lastKnownStats[app.appKey]) {
+              lastKnownStats[app.appKey].lastNotifiedToday = todayDateStr;
+            }
           }
         }
       }
@@ -492,7 +502,8 @@ async function checkNegativeReviewAlerts({ pkgId, platform, displayName, baseCon
 
     if (!Array.isArray(reviews) || reviews.length === 0) return [];
 
-    const negativeReviews = reviews.filter(r => r && r.rating && r.rating <= 2);
+    const maxReviewRating = Math.min(5, Math.max(1, Number(baseConfig?.notifications?.maxNegativeReviewRating ?? 2)));
+    const negativeReviews = reviews.filter(r => r && r.rating && r.rating <= maxReviewRating);
     const newlyAlerted = [];
 
     for (const rev of negativeReviews) {
@@ -512,7 +523,9 @@ async function checkNegativeReviewAlerts({ pkgId, platform, displayName, baseCon
           topic: baseConfig.ntfyTopic || process.env.NTFY_TOPIC,
           webhookUrl: baseConfig.webhookUrl || process.env.WEBHOOK_URL,
           slackWebhookUrl: baseConfig.slackWebhookUrl || process.env.SLACK_WEBHOOK_URL,
-          telegram: baseConfig.telegram
+          telegram: baseConfig.telegram,
+          baseConfig,
+          eventType: 'negativeReviews'
         }).catch(e => console.error('[ReviewAlert] Broadcast failed:', e.message));
 
         db.prepare(`

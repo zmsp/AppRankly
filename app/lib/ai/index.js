@@ -27,11 +27,11 @@ function loadAIConfig() {
     },
     openai: {
       apiKey: process.env.OPENAI_API_KEY || aiConfig.providers?.openai?.apiKey || '',
-      model: process.env.OPENAI_MODEL || aiConfig.providers?.openai?.model || 'gpt-5-nano'
+      model: process.env.OPENAI_MODEL || aiConfig.providers?.openai?.model || 'gpt-4o-mini'
     },
     gemini: {
       apiKey: process.env.GEMINI_API_KEY || aiConfig.providers?.gemini?.apiKey || '',
-      model: process.env.GEMINI_MODEL || aiConfig.providers?.gemini?.model || 'gemini-3.8-flash'
+      model: process.env.GEMINI_MODEL || aiConfig.providers?.gemini?.model || 'gemini-2.5-flash'
     }
   };
 
@@ -40,21 +40,17 @@ function loadAIConfig() {
 
 const PROVIDER_MODELS = {
   gemini: [
-    { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash (Latest Flash / Recommended)', recommended: true },
-    { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite (Recommended Lightweight)' },
-    { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash-Lite' },
-    { id: 'gemini-3.8-pro', name: 'Gemini 3.8 Pro (Advanced Reasoning)' },
-    { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash' },
-    { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash Lite' },
-    { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro' },
+    { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash (Recommended)', recommended: true },
+    { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash-Lite (Lightweight)' },
+    { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro (Advanced Reasoning)' },
     { id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash' },
     { id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash' },
     { id: 'gemini-1.5-pro', name: 'Gemini 1.5 Pro' }
   ],
   openai: [
-    { id: 'gpt-5-nano', name: 'GPT-5 Nano (Ultra-fast)', recommended: true },
-    { id: 'gpt-4.1-nano', name: 'GPT-4.1 Nano (Balanced)' },
-    { id: 'gpt-4o-mini', name: 'GPT-4o Mini' },
+    { id: 'gpt-4o-mini', name: 'GPT-4o Mini (Recommended)', recommended: true },
+    { id: 'gpt-4.1-mini', name: 'GPT-4.1 Mini' },
+    { id: 'gpt-4.1-nano', name: 'GPT-4.1 Nano (Ultra-fast)' },
     { id: 'gpt-4o', name: 'GPT-4o (Flagship Multimodal)' },
     { id: 'o3-mini', name: 'o3-mini (Reasoning)' },
     { id: 'o1', name: 'o1 (Complex Reasoning)' }

@@ -221,7 +221,7 @@ class GooglePlayStoreStatsViewer {
       return { ...item, netUserGrowth, retentionRate: parseFloat(retentionRate.toFixed(2)) };
     });
 
-    return finalResults.sort((a, b) => b.activeDevices - a.activeDevices).slice(0, 20);
+    return finalResults.sort((a, b) => b.activeDevices - a.activeDevices);
   }
 
   async listPackages() {

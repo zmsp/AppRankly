@@ -31,6 +31,8 @@ async function runScheduledRankCheck({
 } = {}) {
   if (!db) return { checked: 0, alerts: [] };
 
+  const effectiveSwingThreshold = Math.max(1, Number(baseConfig?.notifications?.minRankSwing ?? swingThreshold) || swingThreshold);
+
   const keywords = db.prepare(`
     SELECT id, package_name, platform, term
     FROM aso_keyword
@@ -80,7 +82,7 @@ async function runScheduledRankCheck({
         insertRankStmt.run(kw.package_name, kw.platform || 'google', kw.id, store, country, newRank, topN, nowIso);
         checked++;
 
-        const swing = computeRankSwing(prevRank, newRank, swingThreshold);
+        const swing = computeRankSwing(prevRank, newRank, effectiveSwingThreshold);
         if (swing.triggered) {
           insertAlertStmt.run(
             kw.package_name,
@@ -114,7 +116,9 @@ async function runScheduledRankCheck({
             topic: baseConfig.ntfyTopic || process.env.NTFY_TOPIC,
             webhookUrl: baseConfig.webhookUrl || process.env.WEBHOOK_URL,
             slackWebhookUrl: baseConfig.slackWebhookUrl || process.env.SLACK_WEBHOOK_URL,
-            telegram: baseConfig.telegram
+            telegram: baseConfig.telegram,
+            baseConfig,
+            eventType: 'rankSwings'
           }).catch(() => {});
         }
       } catch (err) {

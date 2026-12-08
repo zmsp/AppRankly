@@ -1,62 +1,9 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  LogarithmicScale,
-  PointElement,
-  LineElement,
-  Title,
-  Tooltip,
-  Filler,
-  Legend,
-} from 'chart.js';
-import { Line } from 'react-chartjs-2';
-import { CHART_COLORS, baseOptions } from '../lib/chartTheme';
-import { ZoomIn, ZoomOut, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react';
-
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  LogarithmicScale,
-  PointElement,
-  LineElement,
-  Title,
-  Tooltip,
-  Filler,
-  Legend
-);
-
-const normalizeDateStr = (dateVal) => {
-  if (!dateVal) return '';
-  
-  if (typeof dateVal === 'string') {
-    const trimmed = dateVal.trim();
-    // Match YYYY-MM-DD or YYYY/MM/DD or YYYY.MM.DD
-    const match = trimmed.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
-    if (match) {
-      const year = match[1];
-      const month = match[2].padStart(2, '0');
-      const day = match[3].padStart(2, '0');
-      return `${year}-${month}-${day}`;
-    }
-  }
-
-  const d = new Date(dateVal);
-  if (!isNaN(d.getTime())) {
-    return d.toISOString().split('T')[0];
-  }
-
-  return String(dateVal).trim().substring(0, 10);
-};
-
-const findExactDataIndex = (data, releaseDateStr) => {
-  const targetNorm = normalizeDateStr(releaseDateStr);
-  if (!targetNorm || !Array.isArray(data) || data.length === 0) return -1;
-
-  // Strictly match exact dates in trend data. Drop unmatched or bad dates.
-  return data.findIndex(d => normalizeDateStr(d.date) === targetNorm);
-};
+import React, { useState, useMemo, useRef } from 'react';
+import * as echartsCore from 'echarts/core';
+import EChart from './EChart';
+import { CHART_COLORS } from '../lib/chartTheme';
+import { normalizeDateStr, formatShortDate, aggregateTrends, computeMovingAverage } from '../lib/chartUtils';
+import { formatNumber } from '../lib/format';
 
 export default function TrendChart({
   data = [],
@@ -66,121 +13,23 @@ export default function TrendChart({
   hasUninstallData,
   isLogarithmic = false,
   onSelectPoint,
-  showZoomControls = true
+  showZoomControls = true,
+  forecast = null,
+  anomalies = [],
+  previousPeriodData = null,
+  group
 }) {
-  const [startIndex, setStartIndex] = useState(0);
-  const [endIndex, setEndIndex] = useState(() => (data && data.length > 0 ? data.length - 1 : 0));
+  const chartRef = useRef(null);
+  const [granularity, setGranularity] = useState('day'); // 'day' | 'week' | 'month'
+  const [showMA, setShowMA] = useState(true);
+  const [showForecastToggle, setShowForecastToggle] = useState(true);
+  const [showComparison, setShowComparison] = useState(false);
+  const [zoomPreset, setZoomPreset] = useState('all'); // 7 | 14 | 30 | 'all'
 
-  // Sync zoom range when data length changes
-  useEffect(() => {
-    if (data && data.length > 0) {
-      setStartIndex(0);
-      setEndIndex(data.length - 1);
-    }
-  }, [data?.length]);
-
-  const totalPoints = data ? data.length : 0;
-  const isZoomed = startIndex > 0 || (totalPoints > 0 && endIndex < totalPoints - 1);
-  const visibleCount = Math.max(0, endIndex - startIndex + 1);
-
-  // Zoom & Pan Handlers
-  const handleZoomIn = useCallback(() => {
-    if (visibleCount <= 4) return;
-    const currentRange = endIndex - startIndex + 1;
-    const newRangeSize = Math.max(4, Math.floor(currentRange * 0.7));
-    const delta = currentRange - newRangeSize;
-    const trimLeft = Math.floor(delta / 2);
-    const trimRight = delta - trimLeft;
-
-    const newStart = Math.min(endIndex - 3, startIndex + trimLeft);
-    const newEnd = Math.max(newStart + 3, endIndex - trimRight);
-
-    setStartIndex(newStart);
-    setEndIndex(newEnd);
-  }, [startIndex, endIndex, visibleCount]);
-
-  const handleZoomOut = useCallback(() => {
-    if (!data || data.length === 0) return;
-    const currentRange = endIndex - startIndex + 1;
-    if (currentRange >= data.length) {
-      setStartIndex(0);
-      setEndIndex(data.length - 1);
-      return;
-    }
-    const newRangeSize = Math.min(data.length, Math.ceil(currentRange * 1.4));
-    const delta = newRangeSize - currentRange;
-    const expandLeft = Math.floor(delta / 2);
-    const expandRight = delta - expandLeft;
-
-    let newStart = Math.max(0, startIndex - expandLeft);
-    let newEnd = Math.min(data.length - 1, endIndex + expandRight);
-
-    if (newStart === 0) {
-      newEnd = Math.min(data.length - 1, newStart + newRangeSize - 1);
-    }
-    if (newEnd === data.length - 1) {
-      newStart = Math.max(0, newEnd - newRangeSize + 1);
-    }
-
-    setStartIndex(newStart);
-    setEndIndex(newEnd);
-  }, [data, startIndex, endIndex]);
-
-  const handleResetZoom = useCallback(() => {
-    if (data && data.length > 0) {
-      setStartIndex(0);
-      setEndIndex(data.length - 1);
-    }
-  }, [data]);
-
-  const handlePanLeft = useCallback(() => {
-    if (startIndex <= 0) return;
-    const currentRange = endIndex - startIndex + 1;
-    const shift = Math.max(1, Math.floor(currentRange * 0.25));
-    const actualShift = Math.min(shift, startIndex);
-    setStartIndex(startIndex - actualShift);
-    setEndIndex(endIndex - actualShift);
-  }, [startIndex, endIndex]);
-
-  const handlePanRight = useCallback(() => {
-    if (!data || endIndex >= data.length - 1) return;
-    const currentRange = endIndex - startIndex + 1;
-    const shift = Math.max(1, Math.floor(currentRange * 0.25));
-    const actualShift = Math.min(shift, data.length - 1 - endIndex);
-    setStartIndex(startIndex + actualShift);
-    setEndIndex(endIndex + actualShift);
-  }, [data, startIndex, endIndex]);
-
-  const handlePresetDays = useCallback((days) => {
-    if (!data || data.length === 0) return;
-    if (days >= data.length) {
-      setStartIndex(0);
-      setEndIndex(data.length - 1);
-    } else {
-      setEndIndex(data.length - 1);
-      setStartIndex(Math.max(0, data.length - days));
-    }
-  }, [data]);
-
-  if (!data || data.length === 0) {
-    return (
-      <div className="h-full w-full flex items-center justify-center text-xs text-slate-400 italic p-6 text-center">
-        No daily trend data available for selected platform scope.
-      </div>
-    );
-  }
-
-  // Slice data based on zoom range
-  const slicedData = data.slice(startIndex, endIndex + 1);
-
-  const labels = slicedData.map(item => {
-    const norm = normalizeDateStr(item.date);
-    const date = norm ? new Date(norm + 'T00:00:00Z') : new Date(item.date);
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-  });
+  const aggregatedData = useMemo(() => aggregateTrends(data || [], granularity), [data, granularity]);
 
   const filteredReleases = useMemo(() => {
-    return (releases || []).filter(r => {
+    return (releases || []).filter((r) => {
       if (!r) return false;
       if (packageName && packageName !== 'all') {
         const rPkg = r.packageName || r.bundleId || r.appId;
@@ -195,384 +44,405 @@ export default function TrendChart({
     });
   }, [releases, platform, packageName]);
 
-  const releasesRef = useRef(filteredReleases);
-  releasesRef.current = filteredReleases;
-  const slicedDataRef = useRef(slicedData);
-  slicedDataRef.current = slicedData;
-
   const showUninstalls = hasUninstallData !== undefined
     ? hasUninstallData
     : (platform !== 'apple' && platform !== 'appstore');
 
-  // Show forecast only when viewing full data or right end of dataset
-  const totalInstallsInWindow = slicedData.reduce((sum, item) => sum + (item.dailyUserInstalls || item.dailyInstalls || 0), 0);
-  const isAtRightEdge = endIndex === data.length - 1;
-  const showForecast = isAtRightEdge && slicedData.length >= 7 && totalInstallsInWindow >= 20;
+  const option = useMemo(() => {
+    if (!aggregatedData || aggregatedData.length === 0) return null;
 
-  let extendedLabels = [...labels];
-  let forecastPoints = Array(slicedData.length).fill(null);
+    const rawDates = aggregatedData.map((item) => normalizeDateStr(item.date));
+    const labels = aggregatedData.map((item) => formatShortDate(item.date, granularity));
+    const installsRaw = aggregatedData.map((item) => item.dailyUserInstalls ?? item.dailyInstalls ?? 0);
+    const uninstallsRaw = aggregatedData.map((item) => item.dailyUserUninstalls ?? item.dailyUninstalls ?? 0);
 
-  if (showForecast) {
-    const series = slicedData.map(item => item.dailyUserInstalls || item.dailyInstalls || 0);
-    const n = series.length;
-    let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
-    for (let i = 0; i < n; i++) {
-      sumX += i;
-      sumY += series[i];
-      sumXY += i * series[i];
-      sumX2 += i * i;
-    }
-    const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
-    const intercept = (sumY - slope * sumX) / n;
+    const totalInstalls = installsRaw.reduce((s, v) => s + (v || 0), 0);
+    const canShowForecast = showForecastToggle && granularity === 'day' && aggregatedData.length >= 7 && totalInstalls >= 20;
 
-    const lastNorm = normalizeDateStr(slicedData[slicedData.length - 1].date);
-    const lastDateObj = lastNorm ? new Date(lastNorm + 'T00:00:00Z') : new Date(slicedData[slicedData.length - 1].date);
-    forecastPoints[slicedData.length - 1] = series[n - 1]; // connect seamlessly
+    let forecastSeries = [];
+    const extendedLabels = [...labels];
+    const extendedRawDates = [...rawDates];
 
-    for (let i = 1; i <= 14; i++) {
-      const nextDate = new Date(lastDateObj);
-      nextDate.setUTCDate(nextDate.getUTCDate() + i);
-      extendedLabels.push(nextDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }));
-      const val = Math.max(0, slope * (n + i - 1) + intercept);
-      forecastPoints.push(Math.round(val));
-    }
-  }
-
-  const datasets = [
-    {
-      label: 'Daily Installs',
-      data: showForecast ? [...slicedData.map(item => {
-        const val = item.dailyUserInstalls || item.dailyInstalls || 0;
-        return isLogarithmic ? Math.max(val, 1) : val;
-      }), ...Array(14).fill(null)] : slicedData.map(item => {
-        const val = item.dailyUserInstalls || item.dailyInstalls || 0;
-        return isLogarithmic ? Math.max(val, 1) : val;
-      }),
-      borderColor: CHART_COLORS.accent.blue,
-      backgroundColor: (context) => {
-        const chart = context.chart;
-        const {ctx, chartArea} = chart;
-        if (!chartArea) return null;
-        const gradient = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
-        gradient.addColorStop(0, 'rgba(0, 210, 255, 0.2)');
-        gradient.addColorStop(1, 'rgba(0, 210, 255, 0)');
-        return gradient;
-      },
-      borderWidth: 3,
-      pointRadius: 2,
-      pointHoverRadius: 6,
-      fill: true,
-      tension: 0.4
-    }
-  ];
-
-  if (showUninstalls) {
-    const uninstData = slicedData.map(item => {
-      const val = item.dailyUserUninstalls || item.dailyUninstalls || 0;
-      return isLogarithmic ? Math.max(val, 1) : val;
-    });
-    datasets.push({
-      label: 'Daily Uninstalls',
-      data: showForecast ? [...uninstData, ...Array(14).fill(null)] : uninstData,
-      borderColor: CHART_COLORS.accent.rose,
-      borderDash: [5, 5],
-      borderWidth: 2,
-      pointRadius: 2,
-      pointHoverRadius: 6,
-      fill: false,
-      tension: 0.4
-    });
-  }
-
-  if (showForecast) {
-    datasets.push({
-      label: '14-Day Forecast',
-      data: forecastPoints,
-      borderColor: '#a855f7',
-      borderDash: [6, 4],
-      borderWidth: 2,
-      pointRadius: 2,
-      pointHoverRadius: 5,
-      fill: false,
-      tension: 0.2
-    });
-  }
-
-  const chartData = {
-    labels: extendedLabels,
-    datasets
-  };
-
-  const options = {
-    ...baseOptions,
-    layout: {
-      padding: {
-        top: 32,
-        bottom: 4,
-        left: 8,
-        right: 8
-      }
-    },
-    onClick: (event, elements) => {
-      if (elements && elements.length > 0 && onSelectPoint) {
-        const index = elements[0].index;
-        if (slicedData[index]) {
-          onSelectPoint(slicedData[index]);
+    if (canShowForecast) {
+      let points = forecast?.points;
+      if (!Array.isArray(points) || points.length === 0) {
+        const n = installsRaw.length;
+        let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
+        for (let i = 0; i < n; i++) {
+          sumX += i;
+          sumY += installsRaw[i];
+          sumXY += i * installsRaw[i];
+          sumX2 += i * i;
         }
+        const denom = n * sumX2 - sumX * sumX;
+        const slope = denom !== 0 ? (n * sumXY - sumX * sumY) / denom : 0;
+        const intercept = (sumY - slope * sumX) / n;
+        points = Array.from({ length: 14 }, (_, i) => Math.max(0, Math.round(slope * (n + i) + intercept)));
       }
-    },
-    plugins: {
-      ...baseOptions.plugins,
-      tooltip: {
-        ...baseOptions.plugins.tooltip,
-        callbacks: {
-          label: function(context) {
-            let label = context.dataset.label || '';
-            if (label) {
-              label += ': ';
-            }
-            if (context.parsed.y !== null) {
-              label += new Intl.NumberFormat().format(context.parsed.y);
-            }
-            return label;
-          },
-          afterBody: function(context) {
-            if (!context || !context.length) return '';
-            const currentSliced = slicedDataRef.current || [];
-            const currentRels = releasesRef.current || [];
-            const index = context[0].dataIndex;
-            if (index >= currentSliced.length) return '';
 
-            const dayReleases = currentRels.filter(r => {
-              const rIndex = findExactDataIndex(currentSliced, r.releaseDate || r.date);
-              return rIndex === index;
+      forecastSeries = Array(aggregatedData.length).fill(null);
+      forecastSeries[aggregatedData.length - 1] = installsRaw[aggregatedData.length - 1];
+
+      const lastDateNorm = rawDates[rawDates.length - 1];
+      const lastDateObj = lastDateNorm ? new Date(`${lastDateNorm}T00:00:00Z`) : new Date();
+      for (let i = 0; i < points.length; i++) {
+        const nextDate = new Date(lastDateObj);
+        nextDate.setUTCDate(nextDate.getUTCDate() + i + 1);
+        const iso = nextDate.toISOString().split('T')[0];
+        extendedRawDates.push(iso);
+        extendedLabels.push(formatShortDate(iso, 'day'));
+        forecastSeries.push(Math.max(0, Math.round(points[i] || 0)));
+      }
+    }
+
+    const padNulls = canShowForecast ? Array(forecastSeries.length - aggregatedData.length).fill(null) : [];
+    const safeVal = (v) => (isLogarithmic ? (v > 0 ? v : null) : v);
+
+    const installsData = [...installsRaw.map(safeVal), ...padNulls];
+    const uninstallsData = [...uninstallsRaw.map(safeVal), ...padNulls];
+    const maValues = showMA ? [...computeMovingAverage(installsRaw, granularity === 'day' ? 7 : 3).map((v) => (v === null ? null : safeVal(v))), ...padNulls] : null;
+
+    let comparisonData = null;
+    if (showComparison && previousPeriodData && previousPeriodData.length > 0) {
+      const prevAgg = aggregateTrends(previousPeriodData, granularity);
+      const aligned = aggregatedData.map((_, idx) => {
+        const p = prevAgg[prevAgg.length - aggregatedData.length + idx];
+        if (!p) return null;
+        return safeVal(p.dailyUserInstalls ?? p.dailyInstalls ?? 0);
+      });
+      comparisonData = [...aligned, ...padNulls];
+    }
+
+    const releaseMap = new Map();
+    filteredReleases.forEach((rel) => {
+      const rDate = normalizeDateStr(rel.releaseDate || rel.date);
+      if (!rDate) return;
+      let idx = extendedRawDates.indexOf(rDate);
+      if (idx === -1 && granularity !== 'day') {
+        idx = extendedRawDates.findIndex((d, i) => {
+          const nextD = extendedRawDates[i + 1];
+          return rDate >= d && (!nextD || rDate < nextD);
+        });
+      }
+      if (idx === -1) return;
+      if (!releaseMap.has(idx)) releaseMap.set(idx, []);
+      releaseMap.get(idx).push(rel);
+    });
+
+    const releaseMarkLines = Array.from(releaseMap.entries()).map(([idx, rels]) => {
+      const versions = rels.map((r) => {
+        const v = r.version || r.releaseName || 'Release';
+        return v.startsWith('v') ? v : `v${v}`;
+      });
+      return {
+        xAxis: idx,
+        name: `🚀 ${versions.join(', ')}`,
+        lineStyle: { color: '#38bdf8', type: 'dashed', width: 1.5 },
+        label: {
+          show: true,
+          formatter: `🚀 ${versions.join(', ')}`,
+          position: 'insideEndTop',
+          color: '#38bdf8',
+          backgroundColor: 'rgba(15, 23, 42, 0.92)',
+          borderColor: 'rgba(56, 189, 248, 0.5)',
+          borderWidth: 1,
+          borderRadius: 4,
+          padding: [2, 6],
+          fontSize: 10,
+          fontWeight: 'bold'
+        }
+      };
+    });
+
+    const anomalyPoints = [];
+    if (granularity === 'day' && Array.isArray(anomalies) && anomalies.length > 0) {
+      anomalies.forEach((anom) => {
+        const aDate = anom.date ? normalizeDateStr(anom.date) : null;
+        const idx = aDate ? rawDates.indexOf(aDate) : anom.index;
+        if (idx !== undefined && idx >= 0 && idx < aggregatedData.length) {
+          const targetSeries = showUninstalls ? uninstallsRaw : installsRaw;
+          const yVal = safeVal(targetSeries[idx]);
+          if (yVal !== null) {
+            anomalyPoints.push({
+              coord: [idx, yVal],
+              value: anom.z ? `${Number(anom.z).toFixed(1)}σ` : 'Spike',
+              itemStyle: { color: '#ff4d4d' }
             });
-
-            if (dayReleases.length > 0) {
-              return dayReleases.map(r => {
-                const version = r.version || r.releaseName || 'Release';
-                const versionLabel = version.startsWith('v') ? version : `v${version}`;
-                const pkg = r.packageName ? ` (${r.packageName})` : '';
-                const notes = r.notes ? ` - ${r.notes}` : '';
-                return `\n🚀 Release: ${versionLabel}${pkg}${notes}`;
-              }).join('');
-            }
-            return '';
           }
         }
-      }
-    },
-    scales: {
-      ...baseOptions.scales,
-      y: {
-        ...baseOptions.scales.y,
-        type: isLogarithmic ? 'logarithmic' : 'linear',
-        ticks: {
-          ...baseOptions.scales.y.ticks,
-          callback: (value) => new Intl.NumberFormat().format(value)
-        }
-      }
-    }
-  };
-
-  const plugins = useMemo(() => [{
-    id: 'releaseLines',
-    afterDraw: (chart) => {
-      const { ctx, scales: { x, y } } = chart;
-      if (!x || !y) return;
-
-      const currentSliced = slicedDataRef.current || [];
-      const currentRels = releasesRef.current || [];
-
-      const releasesByIndex = new Map();
-      currentRels.forEach(release => {
-        const index = findExactDataIndex(currentSliced, release.releaseDate || release.date);
-        if (index === -1) return;
-
-        if (!releasesByIndex.has(index)) {
-          releasesByIndex.set(index, []);
-        }
-        releasesByIndex.get(index).push(release);
-      });
-
-      releasesByIndex.forEach((rels, index) => {
-        const xPos = x.getPixelForValue(index);
-        if (isNaN(xPos) || xPos < x.left || xPos > x.right) return;
-
-        ctx.save();
-
-        // Dashed Vertical Line
-        ctx.beginPath();
-        ctx.setLineDash([4, 4]);
-        ctx.moveTo(xPos, y.top);
-        ctx.lineTo(xPos, y.bottom);
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = '#38bdf8';
-        ctx.stroke();
-
-        // Circle marker at top
-        ctx.beginPath();
-        ctx.arc(xPos, y.top, 3.5, 0, Math.PI * 2);
-        ctx.fillStyle = '#38bdf8';
-        ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = '#0f172a';
-        ctx.stroke();
-
-        // Release label badge text
-        const versions = rels.map(r => {
-          const v = r.version || r.releaseName || 'Release';
-          return v.startsWith('v') ? v : `v${v}`;
-        });
-        const badgeText = `🚀 ${versions.join(', ')}`;
-
-        ctx.font = 'bold 10px Inter, system-ui, sans-serif';
-        const metrics = ctx.measureText(badgeText);
-        const paddingX = 6;
-        const rectWidth = metrics.width + paddingX * 2;
-        const rectHeight = 18;
-        const badgeY = Math.max(0, y.top - rectHeight - 4);
-
-        let badgeX = xPos - rectWidth / 2;
-        if (badgeX < x.left) badgeX = x.left;
-        if (badgeX + rectWidth > x.right) badgeX = x.right - rectWidth;
-
-        // Pill background
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.6)';
-        ctx.lineWidth = 1;
-
-        if (typeof ctx.roundRect === 'function') {
-          ctx.beginPath();
-          ctx.roundRect(badgeX, badgeY, rectWidth, rectHeight, 4);
-          ctx.fill();
-          ctx.stroke();
-        } else {
-          ctx.fillRect(badgeX, badgeY, rectWidth, rectHeight);
-          ctx.strokeRect(badgeX, badgeY, rectWidth, rectHeight);
-        }
-
-        // Text label
-        ctx.fillStyle = '#38bdf8';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(badgeText, badgeX + rectWidth / 2, badgeY + rectHeight / 2);
-
-        ctx.restore();
       });
     }
-  }], []);
 
-  const startDateLabel = data[startIndex]?.date ? normalizeDateStr(data[startIndex].date) : '';
-  const endDateLabel = data[endIndex]?.date ? normalizeDateStr(data[endIndex].date) : '';
+    let zoomStart = 0;
+    if (zoomPreset !== 'all' && typeof zoomPreset === 'number' && extendedLabels.length > zoomPreset) {
+      const dataLen = aggregatedData.length;
+      const startIdx = Math.max(0, dataLen - zoomPreset);
+      zoomStart = Math.round((startIdx / Math.max(1, extendedLabels.length - 1)) * 100);
+    }
 
-  const canPanLeft = startIndex > 0;
-  const canPanRight = endIndex < data.length - 1;
-  const canZoomIn = visibleCount > 4;
+    const series = [
+      {
+        name: 'Daily Installs',
+        type: 'line',
+        smooth: 0.35,
+        showSymbol: aggregatedData.length <= 35,
+        symbolSize: 5,
+        data: installsData,
+        lineStyle: { color: CHART_COLORS.accent.blue, width: 3 },
+        itemStyle: { color: CHART_COLORS.accent.blue },
+        areaStyle: {
+          color: new echartsCore.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: 'rgba(0, 210, 255, 0.25)' },
+            { offset: 1, color: 'rgba(0, 210, 255, 0.0)' }
+          ])
+        },
+        markLine: releaseMarkLines.length > 0 ? {
+          symbol: ['none', 'circle'],
+          symbolSize: 6,
+          silent: false,
+          data: releaseMarkLines
+        } : undefined,
+        markPoint: !showUninstalls && anomalyPoints.length > 0 ? {
+          symbolSize: 34,
+          label: { fontSize: 9, color: '#fff', fontWeight: 'bold' },
+          data: anomalyPoints
+        } : undefined
+      }
+    ];
+
+    if (showUninstalls) {
+      series.push({
+        name: 'Daily Uninstalls',
+        type: 'line',
+        smooth: 0.35,
+        showSymbol: aggregatedData.length <= 35,
+        symbolSize: 4,
+        data: uninstallsData,
+        lineStyle: { color: CHART_COLORS.accent.rose, width: 2, type: 'dashed' },
+        itemStyle: { color: CHART_COLORS.accent.rose },
+        markPoint: anomalyPoints.length > 0 ? {
+          symbolSize: 34,
+          label: { fontSize: 9, color: '#fff', fontWeight: 'bold' },
+          data: anomalyPoints
+        } : undefined
+      });
+    }
+
+    if (maValues) {
+      series.push({
+        name: granularity === 'day' ? '7d Moving Avg' : '3-Period MA',
+        type: 'line',
+        smooth: 0.35,
+        showSymbol: false,
+        data: maValues,
+        lineStyle: { color: CHART_COLORS.accent.emerald, width: 1.8, type: 'dotted' },
+        itemStyle: { color: CHART_COLORS.accent.emerald }
+      });
+    }
+
+    if (canShowForecast) {
+      series.push({
+        name: '14-Day Forecast',
+        type: 'line',
+        smooth: 0.2,
+        showSymbol: false,
+        data: forecastSeries.map((v) => (v === null ? null : safeVal(v))),
+        lineStyle: { color: CHART_COLORS.accent.purple, width: 2, type: 'dashed' },
+        itemStyle: { color: CHART_COLORS.accent.purple }
+      });
+    }
+
+    if (comparisonData) {
+      series.push({
+        name: 'Prior Period',
+        type: 'line',
+        smooth: 0.35,
+        showSymbol: false,
+        data: comparisonData,
+        lineStyle: { color: CHART_COLORS.comparison, width: 1.5, type: 'dashed' },
+        itemStyle: { color: CHART_COLORS.comparison }
+      });
+    }
+
+    return {
+      grid: {
+        top: releaseMarkLines.length > 0 ? 34 : 24,
+        left: 12,
+        right: 16,
+        bottom: showZoomControls ? 42 : 16,
+        containLabel: true
+      },
+      tooltip: {
+        trigger: 'axis',
+        formatter: (params) => {
+          if (!params || !params.length) return '';
+          const idx = params[0].dataIndex;
+          const rawDate = extendedRawDates[idx] || params[0].axisValue;
+          const lines = [`<div style="font-weight:700;margin-bottom:4px;color:#fff">${rawDate}</div>`];
+          params.forEach((p) => {
+            if (p.value === null || p.value === undefined) return;
+            lines.push(
+              `<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;font-size:12px;">` +
+              `<span style="display:flex;align-items:center;gap:6px;">${p.marker}<span>${p.seriesName}</span></span>` +
+              `<strong style="font-family:monospace;color:#fff">${formatNumber(p.value)}</strong>` +
+              `</div>`
+            );
+          });
+          const dayRels = releaseMap.get(idx);
+          if (dayRels && dayRels.length > 0) {
+            dayRels.forEach((r) => {
+              const ver = r.version || r.releaseName || 'Release';
+              const vLabel = ver.startsWith('v') ? ver : `v${ver}`;
+              const pkg = r.packageName ? ` (${r.packageName})` : '';
+              lines.push(`<div style="margin-top:6px;padding-top:4px;border-top:1px solid rgba(255,255,255,0.1);color:#38bdf8;font-size:11px;">🚀 Release ${vLabel}${pkg}</div>`);
+            });
+          }
+          return lines.join('');
+        }
+      },
+      legend: {
+        show: true,
+        top: 0,
+        right: 8,
+        itemWidth: 12,
+        itemHeight: 8,
+        textStyle: { fontSize: 10, color: 'rgba(255,255,255,0.65)' }
+      },
+      xAxis: {
+        type: 'category',
+        boundaryGap: false,
+        data: extendedLabels,
+        axisLabel: { color: 'rgba(255,255,255,0.55)', fontSize: 10 }
+      },
+      yAxis: {
+        type: isLogarithmic ? 'log' : 'value',
+        min: isLogarithmic ? 1 : 0,
+        axisLabel: {
+          color: 'rgba(255,255,255,0.55)',
+          fontSize: 10,
+          formatter: (val) => formatNumber(val)
+        }
+      },
+      dataZoom: showZoomControls ? [
+        { type: 'inside', start: zoomStart, end: 100 },
+        { type: 'slider', height: 18, bottom: 4, start: zoomStart, end: 100, showDetail: false }
+      ] : [{ type: 'inside', start: 0, end: 100 }],
+      series
+    };
+  }, [
+    aggregatedData,
+    granularity,
+    isLogarithmic,
+    showUninstalls,
+    showMA,
+    showForecastToggle,
+    showComparison,
+    forecast,
+    anomalies,
+    previousPeriodData,
+    filteredReleases,
+    showZoomControls,
+    zoomPreset
+  ]);
+
+  const onEvents = useMemo(() => {
+    if (!onSelectPoint) return undefined;
+    return {
+      click: (params) => {
+        if (params && typeof params.dataIndex === 'number' && aggregatedData[params.dataIndex]) {
+          onSelectPoint(aggregatedData[params.dataIndex]);
+        }
+      }
+    };
+  }, [onSelectPoint, aggregatedData]);
+
+  if (!data || data.length === 0) {
+    return (
+      <div className="h-full w-full flex items-center justify-center text-xs text-slate-400 italic p-6 text-center">
+        No daily trend data available for selected platform scope.
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col h-full w-full">
       {showZoomControls && (
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 bg-slate-900/60 p-2 px-3 rounded-xl border border-white/10 text-xs shrink-0">
-          {/* Quick Presets & Zoom Info */}
-          <div className="flex items-center space-x-2">
-            <div className="flex items-center space-x-1 bg-white/5 p-1 rounded-lg border border-white/10 font-medium text-[11px]">
-              <span className="text-[10px] uppercase font-extrabold text-slate-400 px-1">Zoom:</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2 bg-slate-900/60 p-1.5 px-2.5 rounded-xl border border-white/10 text-[11px] shrink-0">
+          <div className="flex items-center space-x-1 bg-white/5 p-0.5 rounded-lg border border-white/10">
+            <span className="text-[10px] uppercase font-bold text-slate-400 px-1.5">Zoom:</span>
+            {[7, 14, 30, 'all'].map((preset) => (
               <button
+                key={preset}
                 type="button"
-                onClick={() => handlePresetDays(7)}
-                className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${visibleCount === 7 && endIndex === data.length - 1 ? 'bg-accent-blue text-white font-bold' : 'text-slate-300 hover:text-white'}`}
+                onClick={() => setZoomPreset(preset)}
+                className={`px-2 py-0.5 rounded font-semibold transition-colors cursor-pointer ${
+                  zoomPreset === preset
+                    ? 'bg-accent-blue text-slate-950 font-bold'
+                    : 'text-slate-300 hover:text-white'
+                }`}
               >
-                7D
+                {preset === 'all' ? `All (${aggregatedData.length})` : `${preset}D`}
               </button>
-              <button
-                type="button"
-                onClick={() => handlePresetDays(14)}
-                className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${visibleCount === 14 && endIndex === data.length - 1 ? 'bg-accent-blue text-white font-bold' : 'text-slate-300 hover:text-white'}`}
-              >
-                14D
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePresetDays(30)}
-                className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${visibleCount === 30 && endIndex === data.length - 1 ? 'bg-accent-blue text-white font-bold' : 'text-slate-300 hover:text-white'}`}
-              >
-                30D
-              </button>
-              <button
-                type="button"
-                onClick={handleResetZoom}
-                className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${!isZoomed ? 'bg-accent-blue text-white font-bold' : 'text-slate-300 hover:text-white'}`}
-              >
-                All ({data.length}D)
-              </button>
-            </div>
-
-            {isZoomed && (
-              <span className="hidden sm:inline-flex items-center text-[10px] text-accent-blue font-bold px-2 py-1 bg-accent-blue/10 rounded-lg border border-accent-blue/20">
-                Viewing {visibleCount} of {data.length} days ({startDateLabel} → {endDateLabel})
-              </span>
-            )}
+            ))}
           </div>
 
-          {/* Interactive Zoom Buttons */}
-          <div className="flex items-center space-x-1.5">
-            {/* Pan Left / Right */}
-            <div className="flex items-center space-x-0.5 bg-white/5 p-0.5 rounded-lg border border-white/10">
-              <button
-                type="button"
-                onClick={handlePanLeft}
-                disabled={!canPanLeft}
-                className="p-1 text-slate-300 hover:text-white hover:bg-white/10 rounded disabled:opacity-30 disabled:hover:bg-transparent transition-all cursor-pointer"
-                title="Pan Left (Earlier dates)"
-              >
-                <ChevronLeft size={14} />
-              </button>
-              <button
-                type="button"
-                onClick={handlePanRight}
-                disabled={!canPanRight}
-                className="p-1 text-slate-300 hover:text-white hover:bg-white/10 rounded disabled:opacity-30 disabled:hover:bg-transparent transition-all cursor-pointer"
-                title="Pan Right (Later dates)"
-              >
-                <ChevronRight size={14} />
-              </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center bg-white/5 p-0.5 rounded-lg border border-white/10">
+              {[{ id: 'day', label: 'D' }, { id: 'week', label: 'W' }, { id: 'month', label: 'M' }].map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setGranularity(g.id)}
+                  className={`px-2 py-0.5 rounded font-bold transition-colors cursor-pointer ${
+                    granularity === g.id ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                  title={`Group by ${g.id}`}
+                >
+                  {g.label}
+                </button>
+              ))}
             </div>
 
-            <div className="h-4 w-px bg-white/10" />
-
-            {/* Zoom In / Zoom Out / Reset */}
             <button
               type="button"
-              onClick={handleZoomIn}
-              disabled={!canZoomIn}
-              className="flex items-center space-x-1 px-2.5 py-1 bg-white/5 hover:bg-white/10 text-white rounded-lg border border-white/10 font-bold transition-all disabled:opacity-30 disabled:hover:bg-white/5 cursor-pointer"
-              title="Zoom In to inspect closer date range"
+              onClick={() => setShowMA((v) => !v)}
+              className={`px-2 py-1 rounded-lg border font-semibold transition-colors cursor-pointer ${
+                showMA
+                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                  : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+              }`}
+              title="Toggle Moving Average Overlay"
             >
-              <ZoomIn size={13} className="text-accent-blue" />
-              <span>Zoom In</span>
+              7d MA
             </button>
 
-            <button
-              type="button"
-              onClick={handleZoomOut}
-              disabled={!isZoomed}
-              className="flex items-center space-x-1 px-2.5 py-1 bg-white/5 hover:bg-white/10 text-white rounded-lg border border-white/10 font-bold transition-all disabled:opacity-30 disabled:hover:bg-white/5 cursor-pointer"
-              title="Zoom Out to widen date range"
-            >
-              <ZoomOut size={13} className="text-slate-400" />
-              <span>Zoom Out</span>
-            </button>
-
-            {isZoomed && (
+            {granularity === 'day' && (
               <button
                 type="button"
-                onClick={handleResetZoom}
-                className="flex items-center space-x-1 px-2 py-1 bg-accent-blue/20 hover:bg-accent-blue/30 text-accent-blue rounded-lg border border-accent-blue/30 font-bold transition-all cursor-pointer"
-                title="Reset Zoom to 100% full dataset"
+                onClick={() => setShowForecastToggle((v) => !v)}
+                className={`px-2 py-1 rounded-lg border font-semibold transition-colors cursor-pointer ${
+                  showForecastToggle
+                    ? 'bg-purple-500/15 border-purple-500/30 text-purple-300'
+                    : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+                }`}
+                title="Toggle 14-Day Linear Forecast"
               >
-                <RotateCcw size={12} />
-                <span>Reset</span>
+                Forecast
+              </button>
+            )}
+
+            {previousPeriodData && previousPeriodData.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowComparison((v) => !v)}
+                className={`px-2 py-1 rounded-lg border font-semibold transition-colors cursor-pointer ${
+                  showComparison
+                    ? 'bg-white/15 border-white/30 text-white'
+                    : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+                }`}
+                title="Toggle Prior Period Overlay"
+              >
+                Prior
               </button>
             )}
           </div>
@@ -580,10 +450,13 @@ export default function TrendChart({
       )}
 
       <div className="flex-1 w-full min-h-0 relative">
-        <Line key={`${packageName || 'all'}_${platform}`} data={chartData} options={options} plugins={plugins} />
+        <EChart
+          ref={chartRef}
+          option={option}
+          group={group}
+          onEvents={onEvents}
+        />
       </div>
     </div>
   );
 }
-
-

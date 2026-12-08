@@ -1,10 +1,16 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
+import fs from 'fs'
+
+const rootPkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'));
 
 // https://vitejs.dev/config/
 export default defineConfig({
   base: './',
+  define: {
+    __APP_VERSION__: JSON.stringify(rootPkg.version || '2.3.0'),
+  },
   plugins: [react()],
   resolve: {
     alias: {
@@ -19,7 +25,7 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
-            if (id.includes('chart.js') || id.includes('react-chartjs-2')) {
+            if (id.includes('echarts') || id.includes('zrender') || id.includes('chart.js') || id.includes('react-chartjs-2')) {
               return 'vendor-charts';
             }
             if (id.includes('lucide-react')) {

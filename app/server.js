@@ -28,7 +28,9 @@ const { calculateAppHealthScore } = require("./lib/healthScore");
 const { recordCampaignClick } = require("./lib/aso/campaignLinks");
 const { runNaturalLanguageSql, generateExecutiveBrief } = require("./lib/ai/textToSql");
 const { db } = require("./lib/db");
-const { getTrackedReposSummary, getRepoHistory, pollAllConfiguredRepos, fetchGitHubStats, parseGitHubUrl } = require("./lib/githubTracker");
+const { queryRatingsHistory, queryEngagementFunnel, queryDimensionSeries, formatDimensionSeriesRows } = require("./lib/db/read");
+const { PackageUtils } = require("./lib/PackageUtils");
+const { DEFAULT_GITHUB_REPOS, getTrackedReposSummary, getRepoHistory, pollAllConfiguredRepos, fetchGitHubStats, parseGitHubUrl } = require("./lib/githubTracker");
 
 const execFileAsync = util.promisify(execFile);
 
@@ -241,9 +243,179 @@ app.get("/api/analytics/revenue", authenticate, (req, res) => {
   res.json(data);
 });
 
+// --- Ratings & Star Distribution History ---
+app.get("/api/analytics/ratings", authenticate, async (req, res) => {
+  try {
+    const { packageName, platform = 'google', startDate, endDate } = req.query;
+    if (!packageName || packageName === 'all') {
+      return res.json({ daily: [], summary: { averageRating: 0, totalRatings: 0, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } }, negativeAlertsCount: 0 });
+    }
+
+    const dbResult = queryRatingsHistory({ packageName, platform, startDate, endDate });
+    if (dbResult.daily.length > 0) {
+      return res.json(dbResult);
+    }
+
+    // Fallback to cached ratings_overview_*.csv files on disk
+    const pkgDir = path.join(DATA_DIR, 'download_stats', packageName);
+    if (!fs.existsSync(pkgDir)) {
+      return res.json(dbResult);
+    }
+
+    const pkgUtils = new PackageUtils();
+    const ratingFiles = fs.readdirSync(pkgDir).filter(f => f.startsWith('ratings') && f.endsWith('.csv')).sort();
+    let allRatings = [];
+    for (const f of ratingFiles) {
+      try {
+        const parsed = await pkgUtils.getRatingTrends(path.join(pkgDir, f), startDate, endDate);
+        allRatings = allRatings.concat(parsed);
+      } catch { /* skip malformed file */ }
+    }
+
+    allRatings.sort((a, b) => a.date.localeCompare(b.date));
+    const latest = allRatings[allRatings.length - 1];
+    const dist = latest?.ratingsDistribution || { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    const totalRatings = (dist[1] || 0) + (dist[2] || 0) + (dist[3] || 0) + (dist[4] || 0) + (dist[5] || 0);
+
+    return res.json({
+      daily: allRatings,
+      summary: {
+        averageRating: latest?.totalAvgRating || 0,
+        totalRatings,
+        distribution: dist
+      },
+      negativeAlertsCount: dbResult.negativeAlertsCount || 0
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- Apple Engagement Funnel & Acquisition Sources ---
+app.get("/api/analytics/funnel", authenticate, (req, res) => {
+  try {
+    const { packageName, startDate, endDate } = req.query;
+    const data = queryEngagementFunnel({ packageName, startDate, endDate });
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- Time-Series Dimension Breakdown (e.g., Version Adoption) ---
+app.get("/api/analytics/dimension-series", authenticate, async (req, res) => {
+  try {
+    const { packageName, platform = 'google', dimension = 'app_version', startDate, endDate, limit = '6' } = req.query;
+    if (!packageName || packageName === 'all') {
+      return res.json({ dates: [], series: [] });
+    }
+
+    const parsedLimit = Math.min(12, Math.max(2, parseInt(limit, 10) || 6));
+    const dbSeries = queryDimensionSeries({ packageName, platform, dimension, startDate, endDate, limit: parsedLimit });
+    if (dbSeries.dates.length > 0) {
+      return res.json(dbSeries);
+    }
+
+    const pkgDir = path.join(DATA_DIR, 'download_stats', packageName);
+    if (!fs.existsSync(pkgDir)) {
+      return res.json({ dates: [], series: [] });
+    }
+
+    const pkgUtils = new PackageUtils();
+    const files = fs.readdirSync(pkgDir).filter(f => f.startsWith(`${dimension}_`) && f.endsWith('.csv')).sort();
+    let flatRows = [];
+    for (const f of files) {
+      try {
+        const parsed = await pkgUtils.parseDimensionSeriesFile(path.join(pkgDir, f), startDate, endDate);
+        flatRows = flatRows.concat(parsed);
+      } catch { /* skip malformed file */ }
+    }
+
+    res.json(formatDimensionSeriesRows(flatRows, parsedLimit));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get("/api/status", (req, res) => res.json({ status: "healthy", timestamp: new Date().toISOString() }));
 app.get("/healthz", (req, res) => res.json({ status: "ok", version: require("./package.json").version || "1.0.0", uptime: Math.round(process.uptime()), dbOpen: true }));
 app.get("/mcp.js", (req, res) => res.type("application/javascript").sendFile(path.join(__dirname, "mcp.js")));
+
+const APPRANKLY_GITHUB_REPO = "zmsp/AppRankly";
+const CHANGELOG_CACHE_TTL_MS = 15 * 60 * 1000;
+let changelogCache = { releases: null, fetchedAt: 0 };
+
+function normalizeGitHubReleases(items) {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter(r => r && !r.draft)
+    .map(r => ({
+      id: r.id,
+      tag: r.tag_name || "",
+      name: r.name || r.tag_name || "Release",
+      body: r.body || "",
+      publishedAt: r.published_at || r.created_at || null,
+      url: r.html_url || `https://github.com/${APPRANKLY_GITHUB_REPO}/releases`,
+      prerelease: Boolean(r.prerelease),
+    }));
+}
+
+app.get("/api/changelog", async (req, res) => {
+  const currentVersion = require("./package.json").version || "1.0.0";
+  const repoUrl = `https://github.com/${APPRANKLY_GITHUB_REPO}`;
+  const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
+  const now = Date.now();
+
+  if (!forceRefresh && changelogCache.releases && (now - changelogCache.fetchedAt < CHANGELOG_CACHE_TTL_MS)) {
+    return res.json({
+      currentVersion,
+      repoUrl,
+      releases: changelogCache.releases,
+      cached: true,
+    });
+  }
+
+  try {
+    const response = await fetch(`https://api.github.com/repos/${APPRANKLY_GITHUB_REPO}/releases?per_page=15`, {
+      headers: {
+        "User-Agent": "AppRankly",
+        "Accept": "application/vnd.github+json",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (!response.ok) {
+      throw new Error(`GitHub API responded with HTTP ${response.status}`);
+    }
+
+    const raw = await response.json();
+    const releases = normalizeGitHubReleases(raw);
+    changelogCache = { releases, fetchedAt: now };
+
+    return res.json({
+      currentVersion,
+      repoUrl,
+      releases,
+      cached: false,
+    });
+  } catch (err) {
+    if (changelogCache.releases) {
+      return res.json({
+        currentVersion,
+        repoUrl,
+        releases: changelogCache.releases,
+        cached: true,
+        stale: true,
+      });
+    }
+    return res.json({
+      currentVersion,
+      repoUrl,
+      releases: [],
+      error: err.message || "Failed to fetch changelog from GitHub",
+    });
+  }
+});
 
 // --- Public Smart Redirect for Campaign Attribution Links ---
 app.get("/l/:slug", (req, res) => {
@@ -536,6 +708,69 @@ app.get("/api/github/repos", authenticate, (req, res) => {
   }
 });
 
+function updateGitHubReposConfig(mutator) {
+  const activePath = getActualConfigPath();
+  if (!fs.existsSync(activePath)) {
+    throw new Error("Config file not found");
+  }
+  const raw = fs.readFileSync(activePath, "utf8");
+  const config = JSON.parse(raw);
+  const target = Array.isArray(config) ? (config[0] = config[0] || {}) : config;
+  const current = Array.isArray(target.githubRepos) ? target.githubRepos : [...DEFAULT_GITHUB_REPOS];
+  target.githubRepos = mutator(current);
+  fs.writeFileSync(activePath + ".bak", raw);
+  fs.writeFileSync(activePath, JSON.stringify(config, null, 2), "utf8");
+  invalidateConfigCache();
+  return target.githubRepos;
+}
+
+app.post("/api/github/repos", authenticate, async (req, res) => {
+  try {
+    const { url } = req.body || {};
+    const parsed = parseGitHubUrl(url);
+    if (!parsed) {
+      return res.status(400).json({ success: false, error: "Valid GitHub repository or package URL is required" });
+    }
+    const canonical = parsed.canonicalUrl;
+    let added = false;
+    updateGitHubReposConfig((list) => {
+      const exists = list.some((item) => {
+        const itemUrl = typeof item === "string" ? item : item?.url;
+        return parseGitHubUrl(itemUrl)?.canonicalUrl === canonical;
+      });
+      if (exists) return list;
+      added = true;
+      return [...list, canonical];
+    });
+    if (added) {
+      await pollAllConfiguredRepos({ getBaseConfig, DATA_DIR, db, force: false });
+    }
+    res.json({ success: true, url: canonical, added });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.delete("/api/github/repos", authenticate, (req, res) => {
+  try {
+    const url = req.body?.url || req.query?.url;
+    if (!url) {
+      return res.status(400).json({ success: false, error: "url is required" });
+    }
+    const targetCanonical = parseGitHubUrl(url)?.canonicalUrl || String(url).trim();
+    updateGitHubReposConfig((list) =>
+      list.filter((item) => {
+        const itemUrl = typeof item === "string" ? item : item?.url;
+        const itemCanonical = parseGitHubUrl(itemUrl)?.canonicalUrl || String(itemUrl || "").trim();
+        return itemCanonical !== targetCanonical;
+      })
+    );
+    res.json({ success: true, url: targetCanonical });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 app.get("/api/github/history", authenticate, (req, res) => {
   try {
     const { url } = req.query;
@@ -565,43 +800,106 @@ app.post("/api/github/poll", authenticate, async (req, res) => {
 
 app.get("/api/cache-stats", authenticate, (req, res) => res.json(resolver.getMetrics()));
 
+async function buildProjectsList(baseConfig, { forceIcons = false } = {}) {
+  const ignoredSet = getIgnoredSet(baseConfig);
+  const list = [];
+
+  try {
+    let packages = await buildGoogleViewer(baseConfig, 'dummy').listPackages();
+    packages = packages.filter(p => !isIgnored(p, ignoredSet));
+    const resolvedGoogle = await Promise.all(packages.map(async (p, idx) => {
+      const meta = baseConfig.appMetadata?.[p.packageName] || {};
+      let cached = getCachedStoreData(p.packageName, 'google');
+      const hasIcon = Boolean(meta.iconUrl || cached?.iconUrl || cached?.icon);
+      if (forceIcons || !hasIcon) {
+        try {
+          const scraped = await getScrapedPlayStoreData(p.packageName, { force: forceIcons || (cached && !hasIcon) });
+          if (scraped) cached = scraped;
+        } catch { /* fallback below */ }
+      }
+      return {
+        index: `g-${idx}`,
+        name: meta.displayName || cached?.title || p.name,
+        platform: 'google',
+        packageName: p.packageName,
+        storeUrl: meta.storeUrl || cached?.url || `https://play.google.com/store/apps/details?id=${p.packageName}`,
+        iconUrl: meta.iconUrl || cached?.iconUrl || cached?.icon || '',
+        hasKey: true
+      };
+    }));
+    list.push(...resolvedGoogle);
+  } catch (e) {}
+
+  if (baseConfig.keyFilePath_apple) {
+    try {
+      let apps = await buildAppleViewer(baseConfig).listPackages();
+      apps = apps.filter(a => !isIgnored(a, ignoredSet));
+      const resolvedApple = await Promise.all(apps.map(async (a, idx) => {
+        const primaryId = a.bundleId || a.packageName;
+        const meta = baseConfig.appMetadata?.[primaryId] || (a.appId ? baseConfig.appMetadata?.[a.appId] : null) || {};
+        let cached = getCachedStoreData(primaryId, 'apple') || (a.appId ? getCachedStoreData(a.appId, 'apple') : null);
+        const hasIcon = Boolean(meta.iconUrl || cached?.iconUrl || cached?.icon);
+        if (forceIcons || !hasIcon) {
+          try {
+            let scraped = primaryId ? await getScrapedAppleStoreData(primaryId, { force: forceIcons || (cached && !hasIcon) }) : null;
+            if ((!scraped || !(scraped.iconUrl || scraped.icon)) && a.appId) {
+              scraped = await getScrapedAppleStoreData(String(a.appId), { force: forceIcons || (cached && !hasIcon) });
+            }
+            if (scraped) cached = scraped;
+          } catch { /* fallback below */ }
+        }
+        const adamId = a.appId || a.adamId || cached?.adamId;
+        return {
+          index: `a-${idx}`,
+          name: meta.displayName || cached?.title || cached?.trackName || `${a.name} (App Store)`,
+          platform: 'apple',
+          packageName: a.packageName,
+          bundleId: a.bundleId,
+          adamId: adamId || undefined,
+          storeUrl: meta.storeUrl || cached?.url || cached?.trackViewUrl || (adamId ? `https://apps.apple.com/app/id${adamId}` : null),
+          iconUrl: meta.iconUrl || cached?.iconUrl || cached?.icon || '',
+          hasKey: true
+        };
+      }));
+      list.push(...resolvedApple);
+    } catch (e) {}
+  }
+
+  return list;
+}
+
 app.get("/api/projects", authenticate, async (req, res) => {
   const baseConfig = getBaseConfig();
   if (!baseConfig) return res.json([]);
   const ignoredSet = getIgnoredSet(baseConfig);
-  const projects = await resolver.resolve('projects', {}, async () => {
-    const list = [];
-    try {
-      let packages = await buildGoogleViewer(baseConfig, 'dummy').listPackages();
-      packages = packages.filter(p => !isIgnored(p, ignoredSet));
-      for (let idx = 0; idx < packages.length; idx++) {
-        const p = packages[idx];
-        const meta = baseConfig.appMetadata?.[p.packageName] || {};
-        const cached = getCachedStoreData(p.packageName, 'google');
-        list.push({ index: `g-${idx}`, name: meta.displayName || cached?.title || p.name, platform: 'google', packageName: p.packageName, storeUrl: meta.storeUrl || cached?.url || `https://play.google.com/store/apps/details?id=${p.packageName}`, iconUrl: meta.iconUrl || cached?.iconUrl || cached?.icon || `https://s2.googleusercontent.com/s2/favicons?domain=play.google.com&sz=128`, hasKey: true });
-      }
-    } catch (e) {}
-    if (baseConfig.keyFilePath_apple) {
-      try {
-        let apps = await buildAppleViewer(baseConfig).listPackages();
-        apps = apps.filter(a => !isIgnored(a, ignoredSet));
-        for (let idx = 0; idx < apps.length; idx++) {
-          const a = apps[idx];
-          const meta = baseConfig.appMetadata?.[a.packageName || a.bundleId] || {};
-          let cached = getCachedStoreData(a.bundleId || a.packageName, 'apple');
-          if (!cached && a.appId) cached = getCachedStoreData(a.appId, 'apple');
-          list.push({ index: `a-${idx}`, name: meta.displayName || cached?.title || cached?.trackName || `${a.name} (App Store)`, platform: 'apple', packageName: a.packageName, bundleId: a.bundleId, storeUrl: meta.storeUrl || cached?.url || cached?.trackViewUrl || (a.adamId ? `https://apps.apple.com/app/id${a.adamId}` : null), iconUrl: meta.iconUrl || cached?.iconUrl || cached?.icon || `https://s2.googleusercontent.com/s2/favicons?domain=apps.apple.com&sz=128`, hasKey: true });
-        }
-      } catch (e) {}
-    }
-    return list;
-  });
+  const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+  if (forceRefresh) {
+    resolver.clearCache('projects');
+    resolver.clearCache('packages');
+  }
+  const projects = await resolver.resolve('projects', {}, () => buildProjectsList(baseConfig, { forceIcons: false }));
   const filteredProjects = projects.filter(p => !isIgnored(p, ignoredSet));
   if (req.query.format === 'object') {
     const pairings = matchAndPairApps(filteredProjects.filter(p => p.platform === 'google'), filteredProjects.filter(p => p.platform === 'apple'), baseConfig);
     return res.json({ projects: filteredProjects, pairings });
   }
   res.json(filteredProjects);
+});
+
+app.post("/api/projects/refresh-icons", authenticate, async (req, res) => {
+  const baseConfig = getBaseConfig();
+  if (!baseConfig) return res.json({ projects: [], updated: 0 });
+  const forceAll = Boolean(req.body?.force);
+  resolver.clearCache('projects');
+  resolver.clearCache('packages');
+  if (forceAll) {
+    resolver.clearCache('scrape:google');
+    resolver.clearCache('scrape:apple');
+  }
+  const projects = await buildProjectsList(baseConfig, { forceIcons: forceAll });
+  const ignoredSet = getIgnoredSet(baseConfig);
+  const filtered = projects.filter(p => !isIgnored(p, ignoredSet));
+  res.json({ success: true, count: filtered.length, projects: filtered });
 });
 
 app.get("/api/pairings", authenticate, async (req, res) => {
@@ -642,6 +940,7 @@ app.post("/api/stats", authenticate, async (req, res) => {
       const agg = aggregateOverviews(valid);
       agg.dailyTrends = fillContinuousDailyTrends(agg.dailyTrends || [], startDate, endDate);
       agg.weekdayAverages = weekdayAverages(agg.dailyTrends, 'dailyInstalls');
+      agg.weekdayUninstallAverages = weekdayAverages(agg.dailyTrends, 'dailyUninstalls');
       agg.linearForecast = linearForecast(agg.dailyTrends.map(t => t.dailyInstalls || 0), 14);
       const { score, alerts, metrics } = calculateAppHealthScore(agg, {});
       return { ...agg, appHealthScore: score, appHealthAlerts: alerts, appHealthMetrics: metrics };
@@ -654,6 +953,7 @@ app.post("/api/stats", authenticate, async (req, res) => {
       stats.retentionBenchmarks = calculateRetentionBenchmarks(stats.dailyTrends);
       stats.releaseCorrelations = correlateReleases(stats.dailyTrends, releases, packageName, platform);
       stats.weekdayAverages = weekdayAverages(stats.dailyTrends, 'dailyInstalls');
+      stats.weekdayUninstallAverages = weekdayAverages(stats.dailyTrends, 'dailyUninstalls');
       stats.linearForecast = linearForecast(stats.dailyTrends.map(t => t.dailyInstalls || 0), 14);
       const metadata = baseConfig.appMetadata?.[packageName] || {};
       const { score, alerts, metrics } = calculateAppHealthScore(stats, metadata);
@@ -877,7 +1177,7 @@ app.post("/api/force-refresh-range", authenticate, async (req, res) => {
 
 app.get("/api/notifications/status", authenticate, (req, res) => {
   const config = getBaseConfig() || {};
-  res.json({ scheduler: getSchedulerStatus(), config: { topic: config.ntfyTopic || '', refreshIntervalHours: config.refreshIntervalHours || 1, statsCheckRangeDays: config.statsCheckRangeDays || 30, activeStartHour: config.activeStartHour || 9, activeEndHour: config.activeEndHour || 20, timezone: config.timezone || '', serverTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone } });
+  res.json({ scheduler: getSchedulerStatus(), config: { topic: config.ntfyTopic || '', notifications: config.notifications || {}, refreshIntervalHours: config.refreshIntervalHours || 1, statsCheckRangeDays: config.statsCheckRangeDays || 30, activeStartHour: config.activeStartHour || 9, activeEndHour: config.activeEndHour || 20, timezone: config.timezone || '', serverTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone } });
 });
 
 app.use(express.static(path.join(__dirname, "public")));

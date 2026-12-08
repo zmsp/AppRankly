@@ -1,10 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Smartphone } from 'lucide-react';
 import { PlayStoreIcon, AppleStoreIcon } from './icons/StoreIcons';
 
 export default function AppIcon({ iconUrl, icon, name, platform, className = "w-6 h-6 rounded-md" }) {
   const [failed, setFailed] = useState(false);
   const src = iconUrl || icon;
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (src && !failed) {
     return (

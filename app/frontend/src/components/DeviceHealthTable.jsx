@@ -16,9 +16,9 @@ export default function DeviceHealthTable({ data, loading }) {
   );
 
   return (
-    <div className="w-full overflow-x-auto">
+    <div className="w-full overflow-x-auto max-h-[420px] overflow-y-auto custom-scrollbar">
       <table className="w-full text-left border-collapse">
-        <thead>
+        <thead className="sticky top-0 bg-slate-950/95 backdrop-blur-md z-10 border-b border-white/10">
           <tr className="bg-white/2">
             <th className="px-3 sm:px-6 py-3 sm:py-4 text-xs font-bold text-white/40 uppercase">Device Model</th>
             <th className="px-3 sm:px-6 py-3 sm:py-4 text-xs font-bold text-white/40 uppercase">Active Devices</th>
