@@ -176,7 +176,7 @@ export default function Glossary() {
       name: 'Market Concentration (HHI & Top-3 Share)',
       category: 'health',
       formula: 'Top-3 Share = (Sum Installs Top 3 Countries ÷ Total Installs) × 100 | HHI = Σ (Share_i)^2',
-      formulaMath: 'HHI = \\sum_{i=1}^{N} (s_i)^2 \\quad \\text{where } s_i = \\frac{\\text{Installs}_i}{\\text{TotalInstalls}}',
+      formulaMath: 'HHI = Σ (sᵢ)²   where   sᵢ = Installsᵢ ÷ TotalInstalls',
       source: 'Derived Dimension Breakdown (Country / Device)',
       definition: 'Herfindahl-Hirschman Index (HHI) and Top-3 concentration ratio evaluating audience geographic or device model diversification.',
       howToRead: 'HHI < 0.15 indicates a well-diversified global user base. HHI > 0.25 or Top-3 share > 70% indicates heavy reliance on a few key markets.',
