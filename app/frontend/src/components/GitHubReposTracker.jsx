@@ -250,7 +250,7 @@ export default function GitHubReposTracker({ authToken, isStaticMode }) {
 
                 {/* Footer tags: Language, Size, License, Latest Release */}
                 <div className="pt-2.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-white/40">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     {r.primaryLanguage && (
                       <span className="flex items-center gap-1 font-mono text-[10px] text-white/60">
                         <Code2 size={10} className="text-accent-blue" />

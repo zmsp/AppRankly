@@ -114,8 +114,16 @@ export function getNormalizedPairings(input) {
 
   let raw = input;
   if (typeof input === 'object' && !Array.isArray(input)) {
-    if (input.combinedApps || input.crossPlatformApps || input.pairedApps || input.multiPlatformApps || input.appPairings || input.pairs) {
-      raw = input.combinedApps || input.crossPlatformApps || input.pairedApps || input.multiPlatformApps || input.appPairings || input.pairs;
+    const pairingKey = ['combinedApps', 'crossPlatformApps', 'pairedApps', 'multiPlatformApps', 'appPairings', 'pairs']
+      .find(k => Object.prototype.hasOwnProperty.call(input, k));
+    if (pairingKey) {
+      raw = input[pairingKey];
+    } else if (
+      'ignoredPackages' in input || 'githubRepos' in input || 'playStore' in input ||
+      'appStore' in input || 'google' in input || 'apple' in input ||
+      'ntfyTopic' in input || 'ai' in input || 'gitNotes' in input || 'timezone' in input
+    ) {
+      return [];
     }
   }
 

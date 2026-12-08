@@ -12,6 +12,13 @@ const { getKeywordHints } = require('../lib/aso/keywordHints');
 const { lintMetadata } = require('../lib/aso/metadataLinter');
 const { calculatePppPricing } = require('../lib/aso/pppPricing');
 const { saveCampaignLink, getCampaignLinks, deleteCampaignLink } = require('../lib/aso/campaignLinks');
+const { getBaseConfig } = require('../lib/config');
+const { estimateKeywordDifficulty } = require('../lib/aso/difficulty');
+const { getLocalKeywordSuggestions } = require('../lib/aso/suggestions');
+const { runScheduledRankCheck, getRankHistory } = require('../lib/aso/rankTracker');
+const { checkCompetitorChangelogs, getCompetitorChangelog } = require('../lib/aso/competitorChangelog');
+const { generateReviewReplyDraft, publishPlayReviewReply } = require('../lib/reviewWatcher');
+const { getLocalizationMatrix, batchTranslateListing } = require('../lib/aso/localizationMatrix');
 
 const AI_PRICING = {
   openai: { inputPerToken: 0.0000025, outputPerToken: 0.0000100 },
@@ -1217,6 +1224,189 @@ Requirement: Provide a polite, reassuring reply under 4 sentences.`;
   } catch (err) {
     console.error('[ASO Endpoint] Reviews reply error:', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * AI Screenshot Copy Generation & Translation Endpoint
+ */
+router.post('/aso/screenshots/ai-copy', async (req, res) => {
+  const {
+    mode = 'generate',
+    appName = 'App',
+    description = '',
+    keywords = [],
+    count = 5,
+    slides = [],
+    targetLanguage = 'Spanish',
+    provider,
+    model
+  } = req.body || {};
+
+  try {
+    const schema = {
+      type: 'object',
+      additionalProperties: false,
+      required: ['slides'],
+      properties: {
+        slides: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['headline', 'subheadline'],
+            properties: {
+              headline: { type: 'string' },
+              subheadline: { type: 'string' }
+            }
+          }
+        }
+      }
+    };
+
+    let system;
+    let promptText;
+
+    if (mode === 'translate') {
+      if (!Array.isArray(slides) || slides.length === 0) {
+        return res.status(400).json({ error: 'slides array is required for translate mode' });
+      }
+      system = 'You are an expert App Store localization copywriter. Preserve punchy marketing tone and brevity.';
+      promptText = `Translate these ${slides.length} app store screenshot captions into ${targetLanguage}. Keep headlines short (2-5 words) and subheadlines concise (4-9 words). Return the exact same number of slides in order.\n\nInput:\n${JSON.stringify(slides)}`;
+    } else {
+      const slideCount = Math.min(Math.max(Number(count) || 5, 1), 8);
+      const kwText = Array.isArray(keywords) && keywords.length > 0 ? keywords.join(', ') : 'none provided';
+      system = 'You are an expert ASO conversion copywriter creating high-converting App Store and Google Play screenshot headlines.';
+      promptText = `Generate ${slideCount} sequential App Store screenshot captions for "${appName}".
+App description: ${String(description || '').slice(0, 600)}
+Target keywords: ${kwText}
+
+Rules:
+- Each headline: 2 to 5 punchy words, benefit-first.
+- Each subheadline: 4 to 9 clear words supporting the headline.
+- Slide 1 should be the strongest hero value proposition.`;
+    }
+
+    const result = await generateJSON({
+      system,
+      prompt: promptText,
+      schema,
+      provider,
+      customModel: model
+    });
+
+    res.json({
+      slides: Array.isArray(result.data?.slides) ? result.data.slides : [],
+      provider: result.provider,
+      model: result.model
+    });
+  } catch (err) {
+    console.error('[ASO Endpoint] Screenshot AI copy error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/aso/keywords/difficulty', async (req, res) => {
+  const { keyword, country = 'us', lang = 'en', limit = 20 } = req.body || {};
+  if (!keyword || !String(keyword).trim()) {
+    return res.status(400).json({ error: 'keyword is required' });
+  }
+  try {
+    const result = await estimateKeywordDifficulty({ keyword: String(keyword), country, lang, limit });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/aso/keywords/suggestions', async (req, res) => {
+  const { packageName, country = 'us', lang = 'en', limit = 40, includeAutocomplete = true } = req.body || {};
+  if (!packageName) return res.status(400).json({ error: 'packageName is required' });
+  try {
+    const suggestions = await getLocalKeywordSuggestions({ packageName, country, lang, limit, includeAutocomplete });
+    res.json({ packageName, country, suggestions });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/aso/ranks/scheduled-run', async (req, res) => {
+  const { countries = ['us'], topN = 50, swingThreshold = 5 } = req.body || {};
+  try {
+    const result = await runScheduledRankCheck({ countries, topN, swingThreshold, baseConfig: getBaseConfig() || {} });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/aso/ranks/history', (req, res) => {
+  const { packageName, country = null, keywordId = null, days = 30 } = req.query || {};
+  if (!packageName) return res.status(400).json({ error: 'packageName query param is required' });
+  try {
+    res.json(getRankHistory({ packageName, country, keywordId, days: Number(days) || 30 }));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/aso/competitors/check-changes', async (req, res) => {
+  const { packageName = null } = req.body || {};
+  try {
+    const result = await checkCompetitorChangelogs({ packageName });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/aso/competitors/changelog', (req, res) => {
+  const { packageName, competitorKey = null, limit = 100 } = req.query || {};
+  if (!packageName) return res.status(400).json({ error: 'packageName query param is required' });
+  try {
+    res.json({ packageName, events: getCompetitorChangelog({ packageName, competitorKey, limit: Number(limit) || 100 }) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/aso/reviews/draft-reply', async (req, res) => {
+  const { review, packageName = '', appTitle = '', tone = 'empathetic', provider, model } = req.body || {};
+  try {
+    const draft = await generateReviewReplyDraft({ review, packageName, appTitle, tone, provider, customModel: model });
+    res.json(draft);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.post('/aso/reviews/reply', async (req, res) => {
+  const { packageName, reviewId, replyText, keyFilePath = null } = req.body || {};
+  try {
+    const published = await publishPlayReviewReply({ packageName, reviewId, replyText, keyFilePath });
+    res.json(published);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.get('/aso/localization/matrix', (req, res) => {
+  const { packageName, days = 90 } = req.query || {};
+  if (!packageName) return res.status(400).json({ error: 'packageName query param is required' });
+  try {
+    res.json({ packageName, storefronts: getLocalizationMatrix({ packageName, days: Number(days) || 90 }) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/aso/localization/translate', async (req, res) => {
+  const { packageName, targetLocales = [], sourceMetadata = null, provider, model } = req.body || {};
+  try {
+    const result = await batchTranslateListing({ packageName, targetLocales, sourceMetadata, provider, customModel: model });
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
   }
 });
 

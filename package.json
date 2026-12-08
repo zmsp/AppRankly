@@ -3,6 +3,9 @@
   "version": "2.3.0",
   "private": true,
   "license": "AGPL-3.0-only",
+  "bin": {
+    "apprankly-mcp": "./app/mcp.js"
+  },
   "scripts": {
     "test": "cd app && npm test",
     "start": "cd app && npm start",

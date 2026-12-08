@@ -176,7 +176,7 @@ export default function Glossary() {
       name: 'Market Concentration (HHI & Top-3 Share)',
       category: 'health',
       formula: 'Top-3 Share = (Sum Installs Top 3 Countries ÷ Total Installs) × 100 | HHI = Σ (Share_i)^2',
-      formulaMath: 'HHI = \\sum_{i=1}^{N} (s_i)^2 \\quad \\text{where } s_i = \\frac{\\text{Installs}_i}{\\text{TotalInstalls}}',
+      formulaMath: 'HHI = Σ (sᵢ)²   where   sᵢ = Installsᵢ ÷ TotalInstalls',
       source: 'Derived Dimension Breakdown (Country / Device)',
       definition: 'Herfindahl-Hirschman Index (HHI) and Top-3 concentration ratio evaluating audience geographic or device model diversification.',
       howToRead: 'HHI < 0.15 indicates a well-diversified global user base. HHI > 0.25 or Top-3 share > 70% indicates heavy reliance on a few key markets.',
@@ -196,6 +196,19 @@ export default function Glossary() {
       limitations: 'Requires full equal-length baseline data windows to avoid partial-day skew.',
       example: 'Current 30d Installs: 5,200 | Prior 30d Installs: 4,000 => PoP Growth = +30.0%.',
       tags: ['growth', 'pop', 'comparison', 'trailing']
+    },
+    {
+      id: 'mcp-server-aso',
+      name: 'MCP Server (Antigravity / AI Agents)',
+      category: 'aso',
+      formula: 'curl -fsSL http://localhost:3000/mcp.js -o ~/.apprankly-mcp.js',
+      formulaMath: 'stdio JSON-RPC 2.0  ↔  APPRANKLY_URL (/api/auth/login + /api/aso/*)',
+      source: 'AppRankly Built-in MCP Server (GET /mcp.js or npx github:zmsp/AppRankly)',
+      definition: 'Connects Antigravity, Claude Desktop, or Cursor to your AppRankly server to list apps, add/remove tracked keywords, check keyword difficulty, inspect rank history, competitor changelogs, and localization opportunities.',
+      howToRead: 'Download mcp.js from your running server (zero dependencies), then add "apprankly-aso" to ~/.gemini/antigravity/mcp_config.json with APPRANKLY_URL and APPRANKLY_PASSWORD (omit APPRANKLY_USERNAME for single-password admin auth).',
+      limitations: 'Omit APPRANKLY_URL only if running mcp.js directly on the same host as local SQLite. Exposed tools: list_apps, list_keywords, add_keywords, remove_keywords, check_keyword_difficulty, suggest_keywords, check_ranks, get_rank_history, get_competitor_changelog, get_localization_matrix.',
+      example: '~/.gemini/antigravity/mcp_config.json:\n{\n  "mcpServers": {\n    "apprankly-aso": {\n      "command": "node",\n      "args": ["/Users/YOUR_USER/.apprankly-mcp.js"],\n      "env": {\n        "APPRANKLY_URL": "http://localhost:3000",\n        "APPRANKLY_PASSWORD": "your-admin-password"\n      },\n      "trust": true\n    }\n  }\n}',
+      tags: ['mcp', 'antigravity', 'aso', 'keywords', 'curl', 'automation', 'ai']
     }
   ];
 
@@ -353,7 +366,7 @@ export default function Glossary() {
       </div>
 
       {/* Category Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+      <div className="flex flex-wrap items-center gap-2 pb-1">
         {categories.map((cat) => {
           const Icon = cat.icon;
           const isSelected = selectedCategory === cat.id;

@@ -25,6 +25,7 @@ import RetentionCohortHeatmap from '../components/RetentionCohortHeatmap';
 import RetentionSurvivalChart from '../components/RetentionSurvivalChart';
 import ChurnAnomalyTable from '../components/ChurnAnomalyTable';
 import SkeletonDashboard from '../components/SkeletonDashboard';
+import { findProject } from '../lib/projectUtils';
 
 export default function Analytics({
   stats,
@@ -35,6 +36,7 @@ export default function Analytics({
   loading,
   error,
   platform,
+  projects = [],
   selectedProjectIndex,
   refreshData,
   switchToDemoMode
@@ -87,6 +89,8 @@ export default function Analytics({
   if (!stats && !loading) return <SkeletonDashboard />;
 
   const isAllProjects = selectedProjectIndex === 'all';
+  const activeProject = !isAllProjects ? findProject(projects, selectedProjectIndex, platform) : null;
+  const effectivePlatform = activeProject?.platform || stats?.platform || platform;
   const dailyTrends = stats?.dailyTrends || [];
   const churnAnomalies = stats?.retentionBenchmarks?.churnAnomalies || [];
 
@@ -194,7 +198,13 @@ export default function Analytics({
         </div>
         <div className="flex items-center space-x-2">
           <span className="px-3 py-1 rounded-full text-xs font-bold bg-white/5 border border-white/10 text-white/70">
-            {isAllProjects ? 'Portfolio Overview' : (platform === 'ios' ? 'Apple App Store' : 'Google Play')}
+            {isAllProjects
+              ? 'Portfolio Overview'
+              : (effectivePlatform === 'apple' || effectivePlatform === 'ios')
+                ? 'Apple App Store'
+                : effectivePlatform === 'combined'
+                  ? 'Combined Platforms'
+                  : 'Google Play'}
           </span>
         </div>
       </div>
@@ -488,7 +498,8 @@ export default function Analytics({
                   const active = item.activeDevices || item.active_devices || 0;
                   const installs = item.totalInstalls || item.installs || 0;
                   const netGrowth = item.netUserGrowth ?? item.netGrowth ?? 0;
-                  const retRate = item.retentionRate ?? (installs > 0 ? parseFloat(((active / installs) * 100).toFixed(1)) : 0);
+                  const rawRetRate = item.retentionRate ?? (installs > 0 ? (active / installs) * 100 : 0);
+                  const retRate = parseFloat(Math.min(100, Math.max(0, rawRetRate)).toFixed(1));
 
                   const isOptimal = retRate >= 45;
                   const isModerate = retRate >= 25;

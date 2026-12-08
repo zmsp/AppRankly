@@ -33,7 +33,7 @@ export default function WhatChangedDigest({ stats, dimensionStats, deviceStats, 
         type: 'negative',
         icon: TrendingDown,
         color: 'text-accent-rose bg-accent-rose/10 border-accent-rose/20',
-        text: `Installs dropped ${installDelta}% compared to the prior half (${secondInstalls} vs ${firstInstalls}).`,
+        text: `Installs dropped ${Math.abs(installDelta)}% compared to the prior half (${secondInstalls} vs ${firstInstalls}).`,
         action: 'Investigate Acquisition',
         target: 'trend-chart'
       });

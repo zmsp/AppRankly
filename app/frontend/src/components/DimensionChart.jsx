@@ -73,7 +73,16 @@ export default function DimensionChart({ data, dimension, isLogarithmic = true }
         ticks: {
           color: 'rgba(255, 255, 255, 0.3)',
           font: { size: 10 },
-          callback: (val) => new Intl.NumberFormat().format(val)
+          autoSkip: true,
+          maxTicksLimit: 6,
+          callback: (val) => {
+            if (isLogarithmic) {
+              if (val <= 0) return '';
+              const log = Math.log10(val);
+              if (Math.abs(log - Math.round(log)) > 1e-6) return '';
+            }
+            return new Intl.NumberFormat().format(val);
+          }
         }
       },
       y: {

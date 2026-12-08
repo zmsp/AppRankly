@@ -58,6 +58,16 @@ export default function CombinedInstallsChart({
 }) {
   const [startIndex, setStartIndex] = useState(0);
   const [endIndex, setEndIndex] = useState(() => (dailyTrends && dailyTrends.length > 0 ? dailyTrends.length - 1 : 0));
+  const [hiddenIndices, setHiddenIndices] = useState(() => new Set());
+
+  const toggleDataset = useCallback((idx) => {
+    setHiddenIndices(prev => {
+      const next = new Set(prev);
+      if (next.has(idx)) next.delete(idx);
+      else next.add(idx);
+      return next;
+    });
+  }, []);
 
   // Sync zoom range when dataset length changes
   useEffect(() => {
@@ -166,13 +176,34 @@ export default function CombinedInstallsChart({
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
   });
 
-  const appKeys = Object.keys(appTrends).filter(key => {
-    // If key starts with platform prefix, keep it
-    if (key.startsWith('google:') || key.startsWith('apple:')) return true;
-    // Keep bare key only if there is no platform-prefixed key for it
+  const seenLabels = new Set();
+  const seenSeries = new Set();
+  // Prefer human-readable display names over raw package/bundle IDs
+  const sortedRawKeys = Object.keys(appTrends).sort((a, b) => {
+    const aClean = a.replace(/^(google|apple):/, '');
+    const bClean = b.replace(/^(google|apple):/, '');
+    const aIsPkg = /^[a-z0-9_]+(\.[a-z0-9_]+){2,}$/i.test(aClean);
+    const bIsPkg = /^[a-z0-9_]+(\.[a-z0-9_]+){2,}$/i.test(bClean);
+    if (aIsPkg !== bIsPkg) return aIsPkg ? 1 : -1;
+    return a.startsWith('google:') || a.startsWith('apple:') ? -1 : 1;
+  });
+
+  const appKeys = sortedRawKeys.filter(key => {
     const entry = appTrends[key];
-    const plat = entry?.platform;
-    if (plat && appTrends[`${plat}:${key}`]) return false;
+    const plat = entry?.platform || (key.startsWith('apple:') ? 'apple' : key.startsWith('google:') ? 'google' : '');
+    const cleanKey = key.replace(/^(google|apple):/, '');
+    const dedupeKey = `${plat}:${(entry?.displayName || cleanKey).toLowerCase()}`;
+    if (seenLabels.has(dedupeKey)) return false;
+
+    const trends = entry?.dailyTrends || entry?.trends || (Array.isArray(entry) ? entry : []);
+    const nonZeroSum = trends.reduce((acc, t) => acc + (t.dailyUserInstalls || t.dailyInstalls || 0), 0);
+    if (nonZeroSum > 0) {
+      const seriesSig = `${plat}:${trends.map(t => `${t.date}=${t.dailyUserInstalls || t.dailyInstalls || 0}`).join('|')}`;
+      if (seenSeries.has(seriesSig)) return false;
+      seenSeries.add(seriesSig);
+    }
+
+    seenLabels.add(dedupeKey);
     return true;
   });
 
@@ -190,7 +221,8 @@ export default function CombinedInstallsChart({
       pointRadius: 0,
       pointHoverRadius: 6,
       fill: false,
-      tension: 0.3
+      tension: 0.3,
+      hidden: hiddenIndices.has(0)
     },
     ...appKeys.map((appKey, index) => {
       const trendEntry = appTrends[appKey] || [];
@@ -221,7 +253,8 @@ export default function CombinedInstallsChart({
         pointRadius: 0,
         pointHoverRadius: 5,
         fill: false,
-        tension: 0.3
+        tension: 0.3,
+        hidden: hiddenIndices.has(index + 1)
       };
     })
   ];
@@ -237,17 +270,7 @@ export default function CombinedInstallsChart({
     },
     plugins: {
       legend: {
-        display: true,
-        position: 'top',
-        align: 'start',
-        labels: {
-          color: 'rgba(255, 255, 255, 0.75)',
-          font: { family: 'Inter', size: 10.5, weight: '500' },
-          boxWidth: 8,
-          boxHeight: 8,
-          padding: 8,
-          usePointStyle: true
-        }
+        display: false
       },
       tooltip: {
         backgroundColor: 'rgba(11, 19, 38, 0.95)',
@@ -395,6 +418,30 @@ export default function CombinedInstallsChart({
           </div>
         </div>
       )}
+
+      {/* Scrollable HTML Legend */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 max-h-16 overflow-y-auto custom-scrollbar mb-2 px-1 shrink-0">
+        {datasets.map((ds, idx) => {
+          const isHidden = hiddenIndices.has(idx);
+          return (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => toggleDataset(idx)}
+              className={`flex items-center space-x-1.5 text-[11px] font-medium transition-opacity cursor-pointer ${
+                isHidden ? 'opacity-35 line-through' : 'opacity-90 hover:opacity-100'
+              }`}
+              title={ds.fullName || ds.label}
+            >
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: ds.borderColor }}
+              />
+              <span className="text-slate-300 truncate max-w-[160px]">{ds.label}</span>
+            </button>
+          );
+        })}
+      </div>
 
       <div className="flex-1 w-full min-h-0 relative">
         <Line data={chartData} options={options} />

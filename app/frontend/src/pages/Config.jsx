@@ -5,7 +5,7 @@ import {
   Folder, Key, Database, Globe, Copy, RotateCcw, Bot, Coffee,
   Bell, Clock, BookOpen, HelpCircle, ChevronDown, ChevronRight, Search, FileText,
   Layers, Plus, Trash2, GitBranch, Users, UserPlus, ShieldCheck, RefreshCw, Lock,
-  Github
+  Github, Terminal
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { TOP_10_TIMEZONES } from '../lib/constants';
@@ -627,6 +627,71 @@ const CONFIG_DOCS_GROUPS = [
         example: '"ghp_xxxxxxxxxxxxxxxxxxxx"'
       }
     ]
+  },
+  {
+    id: 'mcp_aso',
+    title: 'MCP Server & ASO Automation',
+    icon: Terminal,
+    color: 'text-emerald-400',
+    description: 'Connect Antigravity or other AI agents via stdio MCP (app/mcp.js) to manage keywords, rank tracking, and ASO intelligence.',
+    items: [
+      {
+        name: 'APPRANKLY_URL',
+        platform: 'MCP Client',
+        required: false,
+        summary: 'Remote AppRankly server URL for app/mcp.js.',
+        description: 'When set in ~/.gemini/antigravity/mcp_config.json env (or --url CLI flag), mcp.js connects to your running AppRankly server over HTTP instead of local SQLite.',
+        example: '"http://localhost:3000"'
+      },
+      {
+        name: 'APPRANKLY_PASSWORD',
+        platform: 'MCP Client',
+        required: false,
+        summary: 'Admin password for remote MCP login (/api/auth/login).',
+        description: 'Authenticates mcp.js against a password-protected AppRankly server. Omit APPRANKLY_USERNAME when using single-password admin mode.',
+        example: '"your-admin-password"'
+      },
+      {
+        name: 'APPRANKLY_USERNAME',
+        platform: 'MCP Client',
+        required: false,
+        summary: 'Optional team username (only for multi-tenant users table).',
+        description: 'Set only when logging in as a multi-tenant team user created in Config -> Team. Leave unset for single-password admin auth.',
+        example: '"editor"'
+      },
+      {
+        name: 'APPRANKLY_TOKEN',
+        platform: 'MCP Client',
+        required: false,
+        summary: 'Optional pre-issued Bearer JWT token for mcp.js.',
+        description: 'Bypasses /api/auth/login when provided. Useful for long-lived CI or agent tokens.',
+        example: '"eyJhbGciOiJIUzI1NiIs..."'
+      },
+      {
+        name: 'asoWatchCountries',
+        platform: 'ASO Scheduler',
+        required: false,
+        summary: 'Country codes for scheduled keyword rank checks.',
+        description: 'Array of 2-letter storefront codes checked during periodic scheduler runs for +/-5 rank swing alerts (defaults to ["us"]).',
+        example: '["us", "gb", "de", "br"]'
+      },
+      {
+        name: 'Install Remote MCP Client (curl)',
+        platform: 'MCP Client',
+        required: false,
+        summary: 'Download standalone mcp.js directly from your running AppRankly server.',
+        description: 'Zero repo clone and zero npm install required. Run this on your local machine to download the MCP stdio client from your AppRankly server.',
+        example: 'curl -fsSL http://localhost:3000/mcp.js -o ~/.apprankly-mcp.js'
+      },
+      {
+        name: 'Antigravity mcp_config.json',
+        platform: 'MCP Client',
+        required: false,
+        summary: 'Add apprankly-aso to ~/.gemini/antigravity/mcp_config.json (or use npx).',
+        description: 'Tools exposed: list_apps, list_keywords, add_keywords, remove_keywords, check_keyword_difficulty, suggest_keywords, check_ranks, get_rank_history, get_competitor_changelog, get_localization_matrix. Omit APPRANKLY_USERNAME for single-password admin auth.',
+        example: '{\n  "mcpServers": {\n    "apprankly-aso": {\n      "command": "node",\n      "args": ["/Users/YOUR_USER/.apprankly-mcp.js"],\n      "env": {\n        "APPRANKLY_URL": "http://localhost:3000",\n        "APPRANKLY_PASSWORD": "your-admin-password"\n      },\n      "trust": true\n    }\n  }\n}'
+      }
+    ]
   }
 ];
 
@@ -1158,7 +1223,7 @@ export default function Config({ authToken, isStaticMode, isDemoMode, fetchAiSta
           {configPath && (
             <div className="flex items-center space-x-1.5 mt-2">
               <Folder size={11} className="text-white/20" />
-              <span className="text-[10px] text-white/20 font-mono break-all">{configPath}</span>
+              <span className="text-[10px] text-slate-400 font-mono break-all">{configPath}</span>
             </div>
           )}
         </div>
@@ -1981,7 +2046,8 @@ export default function Config({ authToken, isStaticMode, isDemoMode, fetchAiSta
                       className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-accent-blue transition-colors text-white"
                     >
                       <option value="gemini-3.8-flash" className="bg-slate-900 text-white">gemini-3.8-flash (Latest Flash / Recommended)</option>
-                      <option value="gemini-3.8-flash-lite" className="bg-slate-900 text-white">gemini-3.8-flash-lite (Latest Lite / Fast)</option>
+                      <option value="gemini-3.5-flash-lite" className="bg-slate-900 text-white">gemini-3.5-flash-lite (Recommended Lightweight)</option>
+                      <option value="gemini-3.1-flash-lite" className="bg-slate-900 text-white">gemini-3.1-flash-lite</option>
                       <option value="gemini-3.8-pro" className="bg-slate-900 text-white">gemini-3.8-pro (Advanced Reasoning)</option>
                       <option value="gemini-2.5-flash" className="bg-slate-900 text-white">gemini-2.5-flash</option>
                       <option value="gemini-2.5-flash-lite" className="bg-slate-900 text-white">gemini-2.5-flash-lite (Balanced Lite)</option>

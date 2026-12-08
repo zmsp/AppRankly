@@ -198,9 +198,19 @@ export default function GrafanaDatePicker({
 
   const activePreset = dateRange?.preset?.toUpperCase();
 
+  const formatShortDate = (iso) => {
+    if (!iso) return '';
+    const d = new Date(iso + 'T00:00:00Z');
+    return isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  };
+
   const triggerLabel = dateRange?.start && dateRange?.end
     ? `${dateRange.start} → ${dateRange.end}`
     : (dateRange?.preset ? `${dateRange.preset} Range` : 'Date Range');
+
+  const compactTriggerLabel = dateRange?.start && dateRange?.end
+    ? `${formatShortDate(dateRange.start)} – ${formatShortDate(dateRange.end)}`
+    : triggerLabel;
 
   return (
     <div className="relative inline-flex items-center space-x-1 shrink-0">
@@ -224,7 +234,8 @@ export default function GrafanaDatePicker({
         )}
       >
         <Calendar size={14} className="text-accent-blue shrink-0" />
-        <span className="truncate max-w-[140px] sm:max-w-[210px] font-mono">{triggerLabel}</span>
+        <span className="sm:hidden whitespace-nowrap font-mono">{compactTriggerLabel}</span>
+        <span className="hidden sm:inline truncate max-w-[210px] font-mono">{triggerLabel}</span>
         <ChevronDown size={13} className={clsx("transition-transform duration-200 text-white/50", isOpen && "rotate-180")} />
       </button>
 

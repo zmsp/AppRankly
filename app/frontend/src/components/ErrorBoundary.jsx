@@ -13,6 +13,20 @@ export default class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, errorInfo) {
     console.error('AppRankly Error Boundary caught an error:', error, errorInfo);
+    const msg = String(error?.message || error || '');
+    const isChunkError =
+      error?.name === 'ChunkLoadError' ||
+      msg.includes('Failed to fetch dynamically imported module') ||
+      msg.includes('Importing a module script failed') ||
+      msg.includes('Loading chunk');
+    if (isChunkError && typeof window !== 'undefined') {
+      const lastReload = Number(sessionStorage.getItem('apprankly_chunk_reload_at') || 0);
+      if (Date.now() - lastReload > 10000) {
+        sessionStorage.setItem('apprankly_chunk_reload_at', String(Date.now()));
+        window.location.reload();
+        return;
+      }
+    }
     this.setState({ errorInfo });
   }
 

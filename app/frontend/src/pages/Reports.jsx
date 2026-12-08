@@ -47,8 +47,11 @@ export default function Reports({ stats, dimensionStats, activeDimension = 'coun
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
-  const pkgId = currentProject.bundleId || currentProject.packageName || 'com.example.app';
-  const effectivePlatform = currentProject.platform || platform || 'google';
+  const badgeProject = (currentProject.bundleId || currentProject.packageName)
+    ? currentProject
+    : (projects.find(p => p.bundleId || p.packageName) || null);
+  const pkgId = badgeProject?.bundleId || badgeProject?.packageName || '';
+  const effectivePlatform = badgeProject?.platform || (platform && platform !== 'all' ? platform : 'google');
 
   const badgeTypes = [
     { id: 'rating', label: 'Store Rating', metric: 'rating' },
@@ -111,15 +114,22 @@ export default function Reports({ stats, dimensionStats, activeDimension = 'coun
               Live, dynamic SVG badges for your GitHub README, landing page, or documentation. Shields auto-update directly from store data.
             </p>
           </div>
-          <span className="self-start md:self-auto text-[11px] font-mono bg-white/5 text-slate-300 px-3 py-1 rounded-full border border-white/10">
-            Target: <strong className="text-white">{pkgId}</strong> ({effectivePlatform})
-          </span>
+          {pkgId && (
+            <span className="self-start md:self-auto text-[11px] font-mono bg-white/5 text-slate-300 px-3 py-1 rounded-full border border-white/10">
+              Target: <strong className="text-white">{pkgId}</strong> ({effectivePlatform})
+            </span>
+          )}
         </div>
 
+        {!pkgId ? (
+          <div className="p-6 rounded-xl bg-white/5 border border-white/5 text-center text-xs text-slate-400">
+            Select a specific app to preview and copy embeddable status shields.
+          </div>
+        ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {badgeTypes.map(b => {
             const badgeUrl = `${window.location.origin}/api/badge/${effectivePlatform}/${pkgId}/${b.metric}.svg`;
-            const markdown = `[![${b.label}](${badgeUrl})](${currentProject.storeUrl || badgeUrl})`;
+            const markdown = `[![${b.label}](${badgeUrl})](${badgeProject?.storeUrl || badgeUrl})`;
             const html = `<img src="${badgeUrl}" alt="${b.label}" />`;
 
             return (
@@ -172,6 +182,7 @@ export default function Reports({ stats, dimensionStats, activeDimension = 'coun
             );
           })}
         </div>
+        )}
       </div>
     </div>
   );

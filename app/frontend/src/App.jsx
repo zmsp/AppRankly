@@ -13,6 +13,7 @@ import { findProject, getProjectUrlSegment } from './lib/projectUtils';
 // Lazy-loaded routes and modals for fast initial load
 const Analytics = React.lazy(() => import('./pages/Analytics'));
 const StoreASO = React.lazy(() => import('./pages/StoreASO'));
+const Screenshots = React.lazy(() => import('./pages/Screenshots'));
 const Releases = React.lazy(() => import('./pages/Releases'));
 const Notes = React.lazy(() => import('./pages/Notes'));
 const Reports = React.lazy(() => import('./pages/Reports'));
@@ -150,6 +151,7 @@ function App() {
           setSelectedProjectIndex={state.setSelectedProjectIndex}
           platform={state.platform}
           setPlatform={state.setPlatform}
+          setPlatformAndProject={state.setPlatformAndProject}
           dateRange={state.dateRange}
           comparisonMode={state.comparisonMode}
           lastDataDate={lastDataDate}
@@ -158,13 +160,14 @@ function App() {
           onOpenQuickNotes={() => state.setQuickNotesOpen(true)}
         />
 
-        <main className="flex-1 overflow-y-auto p-4 md:p-8 pb-24 md:pb-28 custom-scrollbar">
+        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-4 md:p-8 pb-24 md:pb-28 custom-scrollbar">
           <React.Suspense fallback={<RouteFallback />}>
             <Routes>
               <Route path="/" element={<Dashboard {...state} viewMode="overview" />} />
               <Route path="/details" element={<Dashboard {...state} viewMode="details" />} />
               <Route path="/details/*" element={<Dashboard {...state} viewMode="details" />} />
               <Route path="/store/*" element={<StoreASO {...state} onSelectProject={state.setSelectedProjectIndex} />} />
+              <Route path="/screenshots/*" element={<Screenshots {...state} />} />
               <Route path="/retention/*" element={<Analytics {...state} />} />
               <Route path="/releases/*" element={<Releases {...state} />} />
               <Route path="/notes" element={<Notes {...state} />} />
@@ -263,11 +266,11 @@ function App() {
           }}
         />
 
-        {/* Bottom Circular Loader */}
+        {/* Top-Right Compact Updating Pill */}
         {isWorking && (
-          <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-50 glass-card px-4 py-2 flex items-center space-x-3 pointer-events-none">
-            <div className="w-5 h-5 border-2 border-accent-blue border-t-transparent rounded-full animate-spin" />
-            <span className="text-sm font-medium text-white/80">Updating data...</span>
+          <div className="fixed top-16 right-4 z-50 glass-card px-3.5 py-1.5 flex items-center space-x-2 pointer-events-none shadow-lg">
+            <div className="w-4 h-4 border-2 border-accent-blue border-t-transparent rounded-full animate-spin" />
+            <span className="text-xs font-medium text-white/80">Updating data...</span>
           </div>
         )}
 

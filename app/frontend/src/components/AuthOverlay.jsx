@@ -81,11 +81,14 @@ export default function AuthOverlay({ setupRequired, setAuthToken, fetchProjects
               </div>
             )}
             <div>
-              <label className="block text-xs font-bold text-white/40 uppercase mb-2">
+              <label htmlFor="admin-password" className="block text-xs font-bold text-white/40 uppercase mb-2">
                 {setupRequired ? 'Create Password' : 'Password'}
               </label>
               <input
+                id="admin-password"
+                name="password"
                 type="password"
+                autoComplete={setupRequired ? 'new-password' : 'current-password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full bg-white/10 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-accent-blue transition-colors"
