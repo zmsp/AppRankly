@@ -6,6 +6,7 @@
  */
 
 const TTL_MS = 5 * 60 * 1000; // 5 minutes
+const MAX_CACHE_ENTRIES = 100;
 
 const cache = new Map();
 const _inflight = new Map();
@@ -47,6 +48,12 @@ export function getCached(key) {
  * Store a value in cache under the given key.
  */
 export function setCached(key, value) {
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) cache.delete(oldestKey);
+  }
   cache.set(key, { value, timestamp: Date.now() });
 }
 

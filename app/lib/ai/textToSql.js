@@ -11,7 +11,7 @@ function getDatabaseSchemaSummary() {
   try {
     const tables = liveDb.prepare(`
       SELECT name, sql FROM sqlite_master 
-      WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'schema_meta'
+      WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'schema_meta' AND name != 'users'
     `).all();
 
     return tables.map(t => `${t.name}:\n  ${t.sql}`).join('\n\n');
@@ -52,6 +52,11 @@ function validateReadOnlySql(sql) {
   const forbidden = /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|ATTACH|DETACH|PRAGMA|REPLACE|VACUUM|REINDEX|CREATE)\b/i;
   if (forbidden.test(cleaned)) {
     return { valid: false, error: 'Query contains forbidden non-read operations' };
+  }
+
+  // Block access to sensitive tables and columns
+  if (/\b(users|password_hash)\b/i.test(cleaned)) {
+    return { valid: false, error: 'Access to sensitive tables or columns is prohibited' };
   }
 
   // Ensure reasonable LIMIT

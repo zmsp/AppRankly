@@ -12,7 +12,7 @@ import { findProject, getProjectUrlSegment } from './lib/projectUtils';
 import { apiFetch } from './lib/api';
 
 // Lazy-loaded routes and modals for fast initial load
-const Analytics = React.lazy(() => import('./pages/Analytics'));
+import Analytics from './pages/Analytics';
 const StoreASO = React.lazy(() => import('./pages/StoreASO'));
 const Screenshots = React.lazy(() => import('./pages/Screenshots'));
 const Releases = React.lazy(() => import('./pages/Releases'));

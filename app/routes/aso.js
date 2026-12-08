@@ -1381,9 +1381,9 @@ router.post('/aso/reviews/draft-reply', async (req, res) => {
 });
 
 router.post('/aso/reviews/reply', async (req, res) => {
-  const { packageName, reviewId, replyText, keyFilePath = null } = req.body || {};
+  const { packageName, reviewId, replyText } = req.body || {};
   try {
-    const published = await publishPlayReviewReply({ packageName, reviewId, replyText, keyFilePath });
+    const published = await publishPlayReviewReply({ packageName, reviewId, replyText });
     res.json(published);
   } catch (err) {
     res.status(400).json({ error: err.message });

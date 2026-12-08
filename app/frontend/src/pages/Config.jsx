@@ -690,7 +690,7 @@ const CONFIG_DOCS_GROUPS = [
         required: false,
         summary: 'Download standalone mcp.js directly from your running AppRankly server.',
         description: 'Zero repo clone and zero npm install required. Run this on your local machine to download the MCP stdio client from your AppRankly server.',
-        example: 'curl -fsSL http://localhost:3000/mcp.js -o ~/.apprankly-mcp.js'
+        example: `curl -fsSL ${typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'}/mcp.js -o ~/.apprankly-mcp.js`
       },
       {
         name: 'Antigravity mcp_config.json',
@@ -698,7 +698,7 @@ const CONFIG_DOCS_GROUPS = [
         required: false,
         summary: 'Add apprankly-aso to ~/.gemini/antigravity/mcp_config.json (or use npx).',
         description: 'Tools exposed: list_apps, list_keywords, add_keywords, remove_keywords, check_keyword_difficulty, suggest_keywords, check_ranks, get_rank_history, get_competitor_changelog, get_localization_matrix. Omit APPRANKLY_USERNAME for single-password admin auth.',
-        example: '{\n  "mcpServers": {\n    "apprankly-aso": {\n      "command": "node",\n      "args": ["/Users/YOUR_USER/.apprankly-mcp.js"],\n      "env": {\n        "APPRANKLY_URL": "http://localhost:3000",\n        "APPRANKLY_PASSWORD": "your-admin-password"\n      },\n      "trust": true\n    }\n  }\n}'
+        example: `{\n  "mcpServers": {\n    "apprankly-aso": {\n      "command": "node",\n      "args": ["/Users/YOUR_USER/.apprankly-mcp.js"],\n      "env": {\n        "APPRANKLY_URL": "${typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'}",\n        "APPRANKLY_PASSWORD": "your-admin-password"\n      },\n      "trust": true\n    }\n  }\n}`
       }
     ]
   }

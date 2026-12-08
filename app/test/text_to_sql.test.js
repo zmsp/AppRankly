@@ -31,10 +31,17 @@ assert.strictEqual(commentInjection.valid, false, 'Should block SQL comments');
 const pragmaTest = validateReadOnlySql('PRAGMA table_info(apps)');
 assert.strictEqual(pragmaTest.valid, false, 'Should block PRAGMA inspection');
 
+const usersTest = validateReadOnlySql('SELECT * FROM users');
+assert.strictEqual(usersTest.valid, false, 'Should block users table access');
+
+const passwordHashTest = validateReadOnlySql('SELECT password_hash FROM apps');
+assert.strictEqual(passwordHashTest.valid, false, 'Should block password_hash column');
+
 // 3. Schema summary inspection
 const schema = getDatabaseSchemaSummary();
 assert(typeof schema === 'string', 'Schema should return string summary');
 assert(schema.includes('aso_keyword') || schema.includes('campaign_links'), 'Schema should list application tables');
+assert(!/\busers:\n/i.test(schema), 'Schema should exclude users table');
 
 // 4. Executive Brief Generation
 generateExecutiveBrief().then(brief => {

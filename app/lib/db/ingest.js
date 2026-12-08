@@ -176,10 +176,10 @@ async function status() {
 
 async function clearCache(targetApp = null) {
   if (targetApp) {
-    db.exec(`DELETE FROM agg_cache WHERE app_scope LIKE '%${targetApp}%'`);
+    db.prepare('DELETE FROM agg_cache WHERE app_scope LIKE ?').run(`%${targetApp}%`);
     console.log(`Cleared cache for app matching: ${targetApp}`);
   } else {
-    db.exec('DELETE FROM agg_cache');
+    db.prepare('DELETE FROM agg_cache').run();
     console.log('Cleared all agg_cache');
   }
 }

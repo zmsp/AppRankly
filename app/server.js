@@ -33,15 +33,26 @@ const { PackageUtils } = require("./lib/PackageUtils");
 const { DEFAULT_GITHUB_REPOS, getTrackedReposSummary, getRepoHistory, pollAllConfiguredRepos, fetchGitHubStats, parseGitHubUrl } = require("./lib/githubTracker");
 
 const execFileAsync = util.promisify(execFile);
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 ensureDirectoriesAndTemplates(DATA_DIR);
 
-app.use(helmet({ contentSecurityPolicy: false }));
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", "data:", "https:"],
+      connectSrc: ["'self'", "https:"]
+    }
+  }
+}));
 app.use(cors({
-  origin: process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(",") : "*",
+  origin: process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(",") : false,
   methods: ["GET", "POST", "PUT", "DELETE"]
 }));
 app.use(express.json({ limit: "10mb" }));
@@ -91,7 +102,7 @@ app.post("/api/auth/login", (req, res) => {
     try {
       const user = db.prepare('SELECT * FROM users WHERE username = ?').get(String(username).trim());
       if (user && bcrypt.compareSync(password, user.password_hash)) {
-        const token = jwt.sign({ username: user.username, role: user.role, team: user.team_name, userId: user.id }, JWT_SECRET, { expiresIn: "365d" });
+        const token = jwt.sign({ username: user.username, role: user.role, team: user.team_name, userId: user.id }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
         return res.json({ token, user: { username: user.username, role: user.role, team: user.team_name } });
       }
       return res.status(401).json({ error: "Invalid username or password" });
@@ -105,7 +116,7 @@ app.post("/api/auth/login", (req, res) => {
   if (!storedHash && fs.existsSync(PASSWORD_FILE)) storedHash = fs.readFileSync(PASSWORD_FILE, "utf8").trim();
   if (!storedHash) return res.status(400).json({ error: "Password not set up yet. Please complete initial setup." });
   if (bcrypt.compareSync(password, storedHash)) {
-    const token = jwt.sign({ username: username || "admin", role: "admin", team: "Default" }, JWT_SECRET, { expiresIn: "365d" });
+    const token = jwt.sign({ username: username || "admin", role: "admin", team: "Default" }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
     res.json({ token, user: { username: username || "admin", role: "admin", team: "Default" } });
   } else {
     res.status(401).json({ error: "Invalid password" });

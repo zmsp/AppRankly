@@ -176,7 +176,9 @@ export default function NotificationPopover({ authToken, isDemoMode, isStaticMod
       return;
     }
     fetchNotifications();
-    const interval = setInterval(() => fetchNotifications(true), 30000);
+    const interval = setInterval(() => {
+      if (!document.hidden) fetchNotifications(true);
+    }, 30000);
     return () => clearInterval(interval);
   }, [authToken, isDemoMode, isStaticMode]);
 
