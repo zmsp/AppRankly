@@ -82,14 +82,36 @@ export function formatDataFreshness(lastDateInput) {
   const lastDate = new Date(lastDateInput);
   if (isNaN(lastDate.getTime())) return `Data through ${lastDateInput}`;
 
-  const today = new Date();
-  const diffTime = Math.abs(today - lastDate);
-  const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+  const isDateOnly = typeof lastDateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(lastDateInput);
+  const lastUtcDay = isDateOnly
+    ? Date.UTC(lastDate.getUTCFullYear(), lastDate.getUTCMonth(), lastDate.getUTCDate())
+    : Date.UTC(lastDate.getFullYear(), lastDate.getMonth(), lastDate.getDate());
+  const now = new Date();
+  const todayUtcDay = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const diffDays = Math.max(0, Math.round((todayUtcDay - lastUtcDay) / (1000 * 60 * 60 * 24)));
 
   const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const formattedDate = `${monthNames[lastDate.getMonth()]} ${lastDate.getDate()}`;
+  const month = isDateOnly ? monthNames[lastDate.getUTCMonth()] : monthNames[lastDate.getMonth()];
+  const day = isDateOnly ? lastDate.getUTCDate() : lastDate.getDate();
+  const formattedDate = `${month} ${day}`;
 
   if (diffDays === 0) return `Data through ${formattedDate}`;
   if (diffDays === 1) return `Data through ${formattedDate} · 1 day lag`;
   return `Data through ${formattedDate} · ${diffDays} days lag`;
+}
+
+/**
+ * Decodes common HTML entities (&amp;, &quot;, &#39;, &lt;, &gt;, &nbsp;, numeric) in scraped store strings
+ */
+export function decodeHtmlEntities(str) {
+  if (!str || typeof str !== 'string') return str || '';
+  return str
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(Number(dec)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
 }

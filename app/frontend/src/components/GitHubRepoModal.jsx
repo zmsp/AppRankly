@@ -16,33 +16,10 @@ import {
   Layers,
   Code2
 } from 'lucide-react';
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  BarElement,
-  Title,
-  Tooltip,
-  Filler,
-  Legend
-} from 'chart.js';
-import { Line, Bar } from 'react-chartjs-2';
+import * as echartsCore from 'echarts/core';
+import EChart from './EChart';
 import { apiFetch } from '../lib/api';
 import { formatNumber } from '../lib/format';
-
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  BarElement,
-  Title,
-  Tooltip,
-  Filler,
-  Legend
-);
 
 export default function GitHubRepoModal({
   isOpen,
@@ -103,18 +80,18 @@ export default function GitHubRepoModal({
     }];
   }, [history, repo]);
 
-  const chartData = useMemo(() => {
+  const chartOption = useMemo(() => {
     const labels = displayHistory.map(d => d.date);
 
     let dataPoints = [];
     let label = '';
-    let color = '#38bdf8'; // accent blue
+    let color = '#38bdf8';
     let isBar = false;
 
     if (activeMetric === 'dailyDownloads') {
       dataPoints = displayHistory.map(d => d.dailyDownloads ?? 0);
       label = 'Daily Downloads';
-      color = '#38bdf8'; // blue
+      color = '#38bdf8';
       isBar = true;
     } else if (activeMetric === 'totalDownloads') {
       dataPoints = displayHistory.map(d => d.totalDownloads ?? 0);
@@ -123,7 +100,7 @@ export default function GitHubRepoModal({
     } else if (activeMetric === 'dailyStars') {
       dataPoints = displayHistory.map(d => d.dailyStars ?? 0);
       label = 'Daily New Stars';
-      color = '#f59e0b'; // amber
+      color = '#f59e0b';
       isBar = true;
     } else if (activeMetric === 'totalStars') {
       dataPoints = displayHistory.map(d => d.stars ?? 0);
@@ -132,61 +109,58 @@ export default function GitHubRepoModal({
     }
 
     return {
-      isBar,
-      data: {
-        labels,
-        datasets: [
-          {
-            label,
-            data: dataPoints,
-            borderColor: color,
-            backgroundColor: isBar ? `${color}bb` : `${color}22`,
-            borderWidth: 2,
-            borderRadius: isBar ? 4 : 0,
-            pointBackgroundColor: color,
-            pointRadius: displayHistory.length === 1 ? 6 : (displayHistory.length > 30 ? 2 : 4),
-            pointHoverRadius: 6,
-            fill: !isBar,
-            tension: 0.3
+      grid: { top: 16, left: 10, right: 14, bottom: 34, containLabel: true },
+      tooltip: {
+        trigger: 'axis',
+        formatter: (params) => {
+          if (!params || !params.length) return '';
+          const p = params[0];
+          const row = displayHistory[p.dataIndex];
+          const rel = row?.latestReleaseTag ? `<div style="margin-top:4px;font-size:11px;color:#38bdf8">Release: ${row.latestReleaseTag}</div>` : '';
+          return `<div style="font-weight:700;color:#fff;margin-bottom:3px">${p.axisValue}</div>` +
+            `<div style="font-size:12px">${p.marker}${p.seriesName}: <strong style="font-family:monospace;color:#fff">${formatNumber(p.value)}</strong></div>` +
+            rel;
+        }
+      },
+      xAxis: {
+        type: 'category',
+        boundaryGap: isBar,
+        data: labels,
+        axisLabel: { color: 'rgba(255,255,255,0.5)', fontSize: 10 }
+      },
+      yAxis: {
+        type: 'value',
+        min: 0,
+        axisLabel: { color: 'rgba(255,255,255,0.5)', fontSize: 10, formatter: (v) => formatNumber(v) }
+      },
+      dataZoom: [
+        { type: 'inside' },
+        { type: 'slider', height: 16, bottom: 4, showDetail: false }
+      ],
+      series: [
+        {
+          name: label,
+          type: isBar ? 'bar' : 'line',
+          smooth: isBar ? undefined : 0.3,
+          showSymbol: displayHistory.length <= 30,
+          symbolSize: 6,
+          barMaxWidth: 22,
+          data: dataPoints,
+          itemStyle: {
+            color,
+            borderRadius: isBar ? [4, 4, 0, 0] : 0
+          },
+          lineStyle: isBar ? undefined : { color, width: 2.5 },
+          areaStyle: isBar ? undefined : {
+            color: new echartsCore.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: `${color}44` },
+              { offset: 1, color: `${color}00` }
+            ])
           }
-        ]
-      }
+        }
+      ]
     };
   }, [displayHistory, activeMetric]);
-
-  const chartOptions = useMemo(() => ({
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: {
-      legend: { display: false },
-      tooltip: {
-        backgroundColor: '#0f172a',
-        borderColor: '#334155',
-        borderWidth: 1,
-        titleColor: '#ffffff',
-        bodyColor: '#cbd5e1',
-        padding: 10,
-        callbacks: {
-          label: (ctx) => ` ${ctx.dataset.label}: ${formatNumber(ctx.parsed.y)}`
-        }
-      }
-    },
-    scales: {
-      x: {
-        grid: { color: 'rgba(255, 255, 255, 0.05)' },
-        ticks: { color: 'rgba(255, 255, 255, 0.5)', font: { size: 10 } }
-      },
-      y: {
-        grid: { color: 'rgba(255, 255, 255, 0.05)' },
-        ticks: {
-          color: 'rgba(255, 255, 255, 0.5)',
-          font: { size: 10 },
-          callback: (v) => formatNumber(v)
-        },
-        beginAtZero: true
-      }
-    }
-  }), []);
 
   if (!isOpen || !repo) return null;
 
@@ -349,10 +323,8 @@ export default function GitHubRepoModal({
               <div className="h-full flex items-center justify-center text-xs text-white/40 animate-pulse">
                 Loading daily history graph...
               </div>
-            ) : chartData.isBar ? (
-              <Bar data={chartData.data} options={chartOptions} />
             ) : (
-              <Line data={chartData.data} options={chartOptions} />
+              <EChart option={chartOption} />
             )}
           </div>
 

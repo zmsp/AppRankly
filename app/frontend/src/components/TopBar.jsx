@@ -1,13 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import logoImg from '../assets/logo.png';
 import {
   Menu,
   LogOut,
   ChevronDown,
   Search,
   Star,
-  HelpCircle
+  HelpCircle,
+  Sparkles
 } from 'lucide-react';
 import { PlayStoreIcon, AppleStoreIcon } from './icons/StoreIcons';
 import { clsx } from 'clsx';
@@ -42,7 +42,9 @@ export default function TopBar({
   forceRefreshRange,
   starredApps = [],
   onOpenCommandPalette,
-  onOpenShortcuts
+  onOpenShortcuts,
+  onToggleAssistant,
+  isAssistantOpen
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -92,24 +94,6 @@ export default function TopBar({
           title={isSidebarOpen ? "Close navigation menu" : "Open navigation menu"}
         >
           <Menu size={20} />
-        </button>
-        {/* ── AppRankly Overview ── */}
-        <button
-          onClick={() => {
-            if (setPlatform) setPlatform('all');
-            if (setSelectedProjectIndex) setSelectedProjectIndex('all');
-            if (setDateRange) setDateRange(getPresetDateRange('7d'), '7d');
-            navigate('/all/all?range=7d');
-          }}
-          className={clsx(
-            "w-8 h-8 sm:w-9 sm:h-9 rounded-[10px] flex items-center justify-center transition-all overflow-hidden border shrink-0",
-            (location.pathname === '/' || location.pathname.startsWith('/all/all'))
-              ? "border-accent-blue ring-2 ring-accent-blue/30 scale-105 shadow-lg bg-accent-blue/20"
-              : "border-transparent bg-white/5 hover:scale-105 hover:bg-white/10"
-          )}
-          title="AppRankly Overview"
-        >
-          <img src={logoImg} alt="AppRankly" className="w-5 h-5 sm:w-6 sm:h-6 rounded-md object-contain" />
         </button>
 
         {/* ── Command Palette Quick Launcher ── */}
@@ -179,6 +163,22 @@ export default function TopBar({
           dateRange={dateRange}
           loading={loading}
         />
+
+        {onToggleAssistant && (
+          <button
+            onClick={onToggleAssistant}
+            className={clsx(
+              "flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-[10px] border text-xs font-semibold transition-all shrink-0 cursor-pointer",
+              isAssistantOpen
+                ? "bg-accent-blue text-slate-950 border-accent-blue shadow-md shadow-accent-blue/20 font-bold"
+                : "bg-white/5 hover:bg-white/10 border-white/10 text-slate-300 hover:text-white"
+            )}
+            title="Ask Rankly AI Assistant"
+          >
+            <Sparkles size={14} className={isAssistantOpen ? "text-slate-950" : "text-accent-blue"} />
+            <span className="hidden sm:inline">Ask Rankly</span>
+          </button>
+        )}
 
         {/* ── Divider ── */}
         {projects.length > 0 && isAppsExpanded && <div className="w-px h-6 bg-white/10 shrink-0" />}

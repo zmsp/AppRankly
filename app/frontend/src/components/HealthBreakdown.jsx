@@ -15,41 +15,54 @@ export default function HealthBreakdown({ stats }) {
     !['apple', 'appstore', 'ios'].includes(stats.platform?.toLowerCase()) &&
     !['apple', 'appstore', 'ios'].includes(stats.store?.toLowerCase());
 
+  const hasRating = Boolean(stats.averageRating && !isNaN(stats.averageRating) && stats.averageRating > 0);
+  const hasInstallActivity = (stats.totalDailyUserInstalls || 0) > 0 || (stats.totalDailyUserUninstalls || 0) > 0;
+  const hasCrashData = latestTrend?.crashRate != null && !isNaN(latestTrend.crashRate);
+  const hasActiveRetention = stats.totalInstallCountByUser > 0 && stats.currentlyActiveDevices > 0;
+
   const signals = [
     {
       label: 'Avg Rating',
-      value: (stats.averageRating && !isNaN(stats.averageRating)) ? `★ ${stats.averageRating.toFixed(1)}` : '—',
-      change: stats.dailyTrends && stats.dailyTrends.length > 7 ?
+      value: hasRating ? `★ ${stats.averageRating.toFixed(1)}` : '—',
+      change: stats.dailyTrends && stats.dailyTrends.length > 7 && hasRating ?
         (stats.dailyTrends[stats.dailyTrends.length - 1].totalAvgRating - stats.dailyTrends[stats.dailyTrends.length - 8].totalAvgRating).toFixed(2) : null,
       icon: Star,
-      status: (stats.averageRating || 0) >= 4.0 ? 'Improving' : 'Needs Attention',
+      status: !hasRating ? 'No ratings' : (stats.averageRating >= 4.0 ? 'Improving' : 'Needs Attention'),
+      tone: !hasRating ? 'neutral' : (stats.averageRating >= 4.0 ? 'good' : 'bad'),
       sparkline: ratingTrendData,
       sparklineColor: '#fbbf24'
     },
     {
       label: 'Install/Uninstall',
-      value: (hasUninstallData && stats.totalDailyUserInstalls != null) ? `${(stats.totalDailyUserInstalls / (stats.totalDailyUserUninstalls || 1)).toFixed(1)}:1` : '—',
+      value: (hasUninstallData && hasInstallActivity) ? `${((stats.totalDailyUserInstalls || 0) / (stats.totalDailyUserUninstalls || 1)).toFixed(1)}:1` : '—',
       change: null,
       icon: TrendingUp,
-      status: hasUninstallData
-        ? ((stats.totalDailyUserInstalls / (stats.totalDailyUserUninstalls || 1)) > 2 ? 'Healthy' : 'Uninstalls rising')
-        : 'Not tracked by Apple',
+      status: !hasUninstallData
+        ? 'Not tracked by Apple'
+        : !hasInstallActivity
+          ? 'No activity'
+          : (((stats.totalDailyUserInstalls || 0) / (stats.totalDailyUserUninstalls || 1)) > 2 ? 'Healthy' : 'Uninstalls rising'),
+      tone: (!hasUninstallData || !hasInstallActivity)
+        ? 'neutral'
+        : (((stats.totalDailyUserInstalls || 0) / (stats.totalDailyUserUninstalls || 1)) > 2 ? 'good' : 'bad'),
       sparkline: hasUninstallData ? installTrendData : null,
       sparklineColor: '#10b981'
     },
     {
       label: 'Crash-free Rate',
-      value: (latestTrend?.crashRate != null && !isNaN(latestTrend.crashRate)) ? `${(100 - latestTrend.crashRate).toFixed(2)}%` : '—',
-      change: latestTrend?.crashRate && previousTrend?.crashRate ? (previousTrend.crashRate - latestTrend.crashRate).toFixed(2) : null,
+      value: hasCrashData ? `${(100 - latestTrend.crashRate).toFixed(2)}%` : '—',
+      change: hasCrashData && previousTrend?.crashRate != null ? (previousTrend.crashRate - latestTrend.crashRate).toFixed(2) : null,
       icon: ShieldAlert,
-      status: (latestTrend?.crashRate || 0) < 1.09 ? 'On target' : 'Above threshold'
+      status: !hasCrashData ? 'No crash data' : (latestTrend.crashRate < 1.09 ? 'On target' : 'Above threshold'),
+      tone: !hasCrashData ? 'neutral' : (latestTrend.crashRate < 1.09 ? 'good' : 'bad')
     },
     {
       label: 'Active Retention',
-      value: (stats.totalInstallCountByUser > 0 && stats.currentlyActiveDevices > 0) ? `${((stats.currentlyActiveDevices / stats.totalInstallCountByUser) * 100).toFixed(1)}%` : '—',
+      value: hasActiveRetention ? `${((stats.currentlyActiveDevices / stats.totalInstallCountByUser) * 100).toFixed(1)}%` : '—',
       change: null,
       icon: Activity,
-      status: stats.currentlyActiveDevices > 0 ? 'On target' : 'Not tracked by Apple'
+      status: stats.currentlyActiveDevices > 0 ? 'On target' : (hasUninstallData ? 'No telemetry data' : 'Not tracked by Apple'),
+      tone: stats.currentlyActiveDevices > 0 ? 'good' : 'neutral'
     }
   ];
 
@@ -69,7 +82,7 @@ export default function HealthBreakdown({ stats }) {
             </div>
             <p className="text-xs font-medium text-white/60">{signal.label}</p>
             <p className="text-xl font-bold">{signal.value}</p>
-            <p className={`text-[10px] font-bold mt-1 ${signal.status.includes('Needs') || signal.status.includes('rising') || signal.status.includes('Above') ? 'text-accent-rose' : 'text-accent-emerald'}`}>
+            <p className={`text-[10px] font-bold mt-1 ${signal.tone === 'bad' ? 'text-accent-rose' : signal.tone === 'good' ? 'text-accent-emerald' : 'text-slate-400'}`}>
               {signal.status}
             </p>
             {signal.sparkline && signal.sparkline.length > 2 && (

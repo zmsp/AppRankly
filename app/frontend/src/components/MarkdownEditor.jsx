@@ -134,9 +134,9 @@ export default function MarkdownEditor({
 
   return (
     <div className="flex flex-col border border-white/10 rounded-2xl bg-slate-950/60 overflow-hidden shadow-xl relative">
-      {/* Sticky Single-Row Horizontally Scrollable Toolbar */}
-      <div className="sticky top-0 z-20 flex items-center justify-between gap-1.5 p-1.5 border-b border-white/10 bg-slate-900/95 backdrop-blur-md">
-        <div className="flex items-center overflow-x-auto custom-scrollbar gap-1 py-0.5 flex-1 min-w-0 pr-1 select-none">
+      {/* Sticky Wrapping Toolbar */}
+      <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-1.5 p-1.5 border-b border-white/10 bg-slate-900/95 backdrop-blur-md">
+        <div className="flex flex-wrap items-center gap-0.5 py-0.5 flex-1 min-w-0 select-none">
           {/* Main Headings */}
           <button
             type="button"

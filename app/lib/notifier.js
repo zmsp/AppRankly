@@ -287,10 +287,66 @@ async function sendTelegramNotification({ message, title = 'AppRankly Alert', bo
   }
 }
 
+const lastAlertTimestamps = new Map();
+
+function resetAlertCooldowns() {
+  lastAlertTimestamps.clear();
+}
+
+/**
+ * Evaluates whether a notification should be dispatched based on config.notifications rules.
+ * Returns { allowed: boolean, reason?: string }.
+ */
+function shouldSendAlert({ baseConfig, notifications, eventType, now = Date.now() } = {}) {
+  const cfg = notifications || baseConfig?.notifications;
+  if (!cfg || typeof cfg !== 'object') {
+    return { allowed: true };
+  }
+
+  if (cfg.enabled === false) {
+    return { allowed: false, reason: 'Notifications disabled in config (notifications.enabled = false)' };
+  }
+
+  if (eventType && cfg.events && typeof cfg.events === 'object' && cfg.events[eventType] === false) {
+    return { allowed: false, reason: `Event type '${eventType}' disabled in notifications.events` };
+  }
+
+  const cooldownMin = Number(cfg.minCooldownMinutes || 0);
+  if (cooldownMin > 0) {
+    const key = eventType || 'default';
+    const lastSent = lastAlertTimestamps.get(key);
+    const cooldownMs = cooldownMin * 60 * 1000;
+    if (lastSent && (now - lastSent) < cooldownMs) {
+      const remainingMin = Math.ceil((cooldownMs - (now - lastSent)) / 60000);
+      return { allowed: false, reason: `Cooldown active for '${key}' (${remainingMin}m remaining)` };
+    }
+  }
+
+  return { allowed: true };
+}
+
 /**
  * Broadcast alert to all active channels (ntfy + webhook + slack + telegram)
  */
 async function broadcastAlert(options) {
+  const gate = shouldSendAlert({
+    baseConfig: options.baseConfig,
+    notifications: options.notifications,
+    eventType: options.eventType
+  });
+
+  if (!gate.allowed) {
+    console.log(`[Notifier] Alert suppressed: ${gate.reason}`);
+    return {
+      skipped: true,
+      reason: gate.reason,
+      ntfyResult: { success: false, skipped: true, reason: gate.reason },
+      webhookResult: { skipped: true, reason: gate.reason },
+      slackResult: { skipped: true, reason: gate.reason },
+      telegramResult: { skipped: true, reason: gate.reason }
+    };
+  }
+
   const ntfyResult = await sendNtfyNotification(options);
   const webhookResult = await sendWebhookNotification(options);
 
@@ -307,6 +363,16 @@ async function broadcastAlert(options) {
     chatId: options.telegramChatId || options.telegram?.chatId
   });
 
+  const anySent = (!ntfyResult?.skipped && ntfyResult?.success) ||
+    webhookResult?.success ||
+    slackResult?.success ||
+    telegramResult?.success;
+
+  const cooldownMin = Number((options.notifications || options.baseConfig?.notifications)?.minCooldownMinutes || 0);
+  if (cooldownMin > 0 && anySent) {
+    lastAlertTimestamps.set(options.eventType || 'default', Date.now());
+  }
+
   return { ntfyResult, webhookResult, slackResult, telegramResult };
 }
 
@@ -315,6 +381,8 @@ module.exports = {
   sendWebhookNotification,
   sendTelegramNotification,
   broadcastAlert,
+  shouldSendAlert,
+  resetAlertCooldowns,
   addNotificationRecord,
   syncNtfyTopicMessages,
   clearNotifications,

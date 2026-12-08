@@ -544,32 +544,41 @@ export default function Notes({
           </div>
 
           <div className="flex flex-col gap-4 md:gap-5">
-            <div className="flex flex-col md:flex-row md:items-center gap-3 md:gap-6">
-              <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3 md:gap-4 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
                 <span className="text-xs text-slate-400 font-bold uppercase tracking-widest shrink-0">Assign to App:</span>
-                <div className="flex flex-1 items-center gap-2 bg-[#161b22] border border-slate-700/50 rounded px-3 py-1.5 cursor-pointer hover:border-[#00d2ff]/30 transition-all min-w-0 md:min-w-[220px]">
-                  <AppWindow size={14} className="text-slate-500" />
+                <div className="flex flex-1 items-center gap-2 bg-[#161b22] border border-slate-700/50 rounded px-3 py-1.5 cursor-pointer hover:border-[#00d2ff]/30 transition-all min-w-0 sm:min-w-[220px]">
+                  <AppWindow size={14} className="text-slate-500 shrink-0" />
                   <select
-                    value={noteAppPkg}
+                    value={noteAppPkg === 'all' ? 'all' : `${noteAppPlat || 'google'}:${noteAppPkg}`}
                     onChange={(e) => {
-                      setNoteAppPkg(e.target.value);
-                      const matched = projects.find(p => p.packageName === e.target.value);
-                      if (matched) setNoteAppPlat(matched.platform);
+                      const val = e.target.value;
+                      if (val === 'all') {
+                        setNoteAppPkg('all');
+                        setNoteAppPlat('all');
+                        return;
+                      }
+                      const [plat, ...rest] = val.split(':');
+                      const pkg = rest.join(':');
+                      setNoteAppPkg(pkg);
+                      setNoteAppPlat(plat);
                     }}
-                    className="bg-transparent text-xs text-slate-200 outline-none flex-1 appearance-none cursor-pointer font-medium"
+                    className="bg-transparent text-xs text-slate-200 outline-none flex-1 appearance-none cursor-pointer font-medium truncate"
                   >
-                    <option value="all">Global Portfolio</option>
+                    <option value="all" className="bg-slate-900 text-white">Global Portfolio</option>
                     {projects.map(p => (
-                      <option key={`${p.platform}_${p.packageName}`} value={p.packageName}>{p.name}</option>
+                      <option key={`${p.platform}_${p.packageName}`} value={`${p.platform}:${p.packageName}`} className="bg-slate-900 text-white">
+                        {p.name} ({p.platform === 'apple' ? 'iOS' : 'Android'})
+                      </option>
                     ))}
                   </select>
-                  <ChevronDown size={14} className="text-slate-500" />
+                  <ChevronDown size={14} className="text-slate-500 shrink-0" />
                 </div>
               </div>
 
               <div className="hidden md:block h-4 w-[1px] bg-slate-800" />
 
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
                 <Tag size={16} className="text-slate-500 shrink-0" />
                 <div className="flex flex-wrap gap-2 items-center min-h-[32px]">
                   {tags.map(tag => (

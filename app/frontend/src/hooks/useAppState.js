@@ -64,32 +64,47 @@ export function useAppState() {
 
   // Parse initial state from URL if present (handling sub-routes like /details/android/g-0)
   const pathParts = location.pathname.split('/').filter(Boolean);
-  const knownSubRoutes = ['details', 'store', 'retention', 'releases', 'reports', 'config', 'glossary'];
+  const knownSubRoutes = ['details', 'store', 'screenshots', 'retention', 'releases', 'notes', 'reports', 'config', 'glossary'];
   const hasSubRoute = knownSubRoutes.includes(pathParts[0]);
 
   const platIdx = hasSubRoute ? 1 : 0;
   const projIdx = hasSubRoute ? 2 : 1;
 
   const rawPlat = pathParts[platIdx];
-  const initialPlatform = (rawPlat === 'android' || rawPlat === 'google') ? 'google'
-    : (rawPlat === 'apple' || rawPlat === 'ios') ? 'apple'
-    : (rawPlat === 'all' || !rawPlat) ? 'all'
-    : 'google';
+  const isHomeRoute = pathParts.length === 0 || (pathParts.length === 1 && pathParts[0] === 'demo');
+  const hasUrlPlatform = Boolean(rawPlat) && rawPlat !== 'demo';
+  const initialPlatform = isHomeRoute
+    ? 'all'
+    : (rawPlat === 'android' || rawPlat === 'google') ? 'google'
+      : (rawPlat === 'apple' || rawPlat === 'ios') ? 'apple'
+      : (rawPlat === 'all' || !rawPlat) ? 'all'
+      : 'google';
 
-  const initialProject = pathParts[projIdx] ? pathParts[projIdx] : (initialPlatform === 'all' ? 'all' : 'manual');
+  const hasUrlProject = Boolean(pathParts[projIdx]);
+  const initialProject = isHomeRoute
+    ? 'all'
+    : pathParts[projIdx] ? pathParts[projIdx] : (initialPlatform === 'all' ? 'all' : 'manual');
 
   const searchParams = new URLSearchParams(location.search);
   const rangeParam = searchParams.get('range')?.toLowerCase();
   const startParam = searchParams.get('start');
   const endParam = searchParams.get('end');
 
-  const [platform, setPlatform] = useState(() => localStorage.getItem('apprankly_platform') || initialPlatform);
+  const [platform, setPlatform] = useState(() => {
+    if (isHomeRoute) return 'all';
+    if (hasUrlPlatform) return initialPlatform;
+    return localStorage.getItem('apprankly_platform') || initialPlatform;
+  });
   const [activeDimension, setActiveDimension] = useState('country');
   const [comparisonMode, setComparisonMode] = useState('prev_period'); // 'prev_period' | 'prev_year' | 'none'
   const [granularity, setGranularity] = useState('day'); // 'day' | 'week' | 'month'
   const [projects, setProjects] = useState([]);
   const [pairings, setPairings] = useState(null);
-  const [selectedProjectIndex, setSelectedProjectIndex] = useState(() => localStorage.getItem('apprankly_project') || initialProject);
+  const [selectedProjectIndex, setSelectedProjectIndex] = useState(() => {
+    if (isHomeRoute) return 'all';
+    if (hasUrlProject) return initialProject;
+    return localStorage.getItem('apprankly_project') || initialProject;
+  });
   const [authToken, setAuthToken] = useState(() => {
     const stored = localStorage.getItem('apprankly_token');
     return (stored && stored !== 'null' && stored !== 'undefined') ? stored : null;
@@ -232,7 +247,7 @@ export function useAppState() {
 
     // Preserve sub-routes like /details, /store, /screenshots, /retention, /releases while appending platform/project
     const currentParts = location.pathname.split('/').filter(Boolean);
-    const knownSubRoutes = ['details', 'store', 'screenshots', 'retention', 'releases', 'reports', 'config', 'glossary'];
+    const knownSubRoutes = ['details', 'store', 'screenshots', 'retention', 'releases', 'notes', 'reports', 'config', 'glossary'];
     let currentSubRoute = currentParts.find(part => knownSubRoutes.includes(part));
 
     if (newProject !== 'all' && newProject !== 'manual' && !currentSubRoute) {
@@ -263,7 +278,13 @@ export function useAppState() {
   // Sync state from location pathname if URL segments change
   useEffect(() => {
     const currentParts = location.pathname.split('/').filter(Boolean);
-    const knownSubRoutes = ['details', 'store', 'screenshots', 'retention', 'releases', 'reports', 'config', 'glossary'];
+    if (currentParts.length === 0 || (currentParts.length === 1 && currentParts[0] === 'demo')) {
+      if (platform !== 'all') setPlatform('all');
+      if (selectedProjectIndex !== 'all') setSelectedProjectIndex('all');
+      return;
+    }
+
+    const knownSubRoutes = ['details', 'store', 'screenshots', 'retention', 'releases', 'notes', 'reports', 'config', 'glossary'];
     const hasSubRoute = knownSubRoutes.includes(currentParts[0]);
 
     const platIdx = hasSubRoute ? 1 : 0;
@@ -350,7 +371,7 @@ export function useAppState() {
     }
   }, [platform, selectedProjectIndex, updateUrl]);
 
-  const fetchProjects = useCallback(async (token) => {
+  const fetchProjects = useCallback(async (token, { refresh = false } = {}) => {
     if (isDemoMode) {
       setProjects(MOCK_PROJECTS);
       setPairings(null);
@@ -358,7 +379,8 @@ export function useAppState() {
     }
     const tokenToUse = token || authToken;
     try {
-      const res = await apiFetch('/api/projects?format=object', {}, tokenToUse, isStaticMode);
+      const url = refresh ? '/api/projects?format=object&refresh=1' : '/api/projects?format=object';
+      const res = await apiFetch(url, {}, tokenToUse, isStaticMode);
       if (res.ok) {
         const data = await res.json();
         const rawProjects = Array.isArray(data) ? data : (data.projects || []);
@@ -436,27 +458,23 @@ export function useAppState() {
       setAiStatus({
         defaultProvider: 'gemini',
         providers: [
-          { id: 'gemini', available: true, model: 'gemini-3.8-flash', name: 'Google (Gemini 3.8 Flash)' },
-          { id: 'openai', available: true, model: 'gpt-5-nano', name: 'OpenAI (GPT-5 nano)' },
+          { id: 'gemini', available: true, model: 'gemini-2.5-flash', name: 'Google (Gemini 2.5 Flash)' },
+          { id: 'openai', available: true, model: 'gpt-4o-mini', name: 'OpenAI (GPT-4o Mini)' },
           { id: 'anthropic', available: true, model: 'claude-3-7-sonnet-latest', name: 'Anthropic (Claude 3.7 Sonnet)' }
         ],
         supportedModels: {
           gemini: [
-            { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash (Latest Flash / Recommended)', recommended: true },
-            { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite (Recommended Lightweight)' },
-            { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash-Lite' },
-            { id: 'gemini-3.8-pro', name: 'Gemini 3.8 Pro (Advanced Reasoning)' },
-            { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash' },
-            { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash Lite' },
-            { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro' },
+            { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash (Recommended)', recommended: true },
+            { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash-Lite (Lightweight)' },
+            { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro (Advanced Reasoning)' },
             { id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash' },
             { id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash' },
             { id: 'gemini-1.5-pro', name: 'Gemini 1.5 Pro' }
           ],
           openai: [
-            { id: 'gpt-5-nano', name: 'GPT-5 Nano (Ultra-fast)', recommended: true },
-            { id: 'gpt-4.1-nano', name: 'GPT-4.1 Nano (Balanced)' },
-            { id: 'gpt-4o-mini', name: 'GPT-4o Mini' },
+            { id: 'gpt-4o-mini', name: 'GPT-4o Mini (Recommended)', recommended: true },
+            { id: 'gpt-4.1-mini', name: 'GPT-4.1 Mini' },
+            { id: 'gpt-4.1-nano', name: 'GPT-4.1 Nano (Ultra-fast)' },
             { id: 'gpt-4o', name: 'GPT-4o (Flagship Multimodal)' },
             { id: 'o3-mini', name: 'o3-mini (Reasoning)' },
             { id: 'o1', name: 'o1 (Complex Reasoning)' }
@@ -695,7 +713,7 @@ ${telemetrySection}## 🎯 1. Title & Subtitle Keywords Optimization
     if (isDemoMode) {
       setLoading(true);
       setTimeout(() => {
-        const { dailyTrends, appTrends, platformTotals } = generateDemoTrends(dateRange.start, dateRange.end);
+        const { dailyTrends, appTrends, platformTotals, weekdayAverages, weekdayUninstallAverages } = generateDemoTrends(dateRange.start, dateRange.end);
         let currentTrends = dailyTrends;
         let currentActive = dailyTrends[dailyTrends.length - 1]?.activeDevices || MOCK_DATA.overview.currentlyActiveDevices;
 
@@ -709,11 +727,18 @@ ${telemetrySection}## 🎯 1. Title & Subtitle Keywords Optimization
             }
         }
 
+        const latestRating = currentTrends[currentTrends.length - 1]?.totalAvgRating || 4.52;
+        const latestDist = currentTrends[currentTrends.length - 1]?.ratingsDistribution || { 1: 42, 2: 68, 3: 185, 4: 610, 5: 2450 };
+
         setStats({
           ...MOCK_DATA.overview,
           dailyTrends: currentTrends,
           appTrends,
           platformTotals,
+          weekdayAverages,
+          weekdayUninstallAverages,
+          averageRating: latestRating,
+          ratingsDistribution: latestDist,
           currentlyActiveDevices: currentActive
         });
         setLoading(false);
@@ -996,12 +1021,13 @@ ${telemetrySection}## 🎯 1. Title & Subtitle Keywords Optimization
     } finally {
       clearCache();
       await Promise.all([
+        fetchProjects(authToken, { refresh: true }),
         loadOverviewStats(),
         loadDimensionStats(activeDimension),
         fetchDeviceStatsIfNeeded()
       ]);
     }
-  }, [isDemoMode, authToken, isStaticMode, loadOverviewStats, loadDimensionStats, activeDimension, fetchDeviceStatsIfNeeded]);
+  }, [isDemoMode, authToken, isStaticMode, fetchProjects, loadOverviewStats, loadDimensionStats, activeDimension, fetchDeviceStatsIfNeeded]);
 
   const forceRefreshRange = useCallback(async (customStart, customEnd) => {
     const start = customStart || dateRange?.start;
@@ -1029,12 +1055,13 @@ ${telemetrySection}## 🎯 1. Title & Subtitle Keywords Optimization
     } finally {
       clearCache();
       await Promise.all([
+        fetchProjects(authToken, { refresh: true }),
         loadOverviewStats(),
         loadDimensionStats(activeDimension),
         fetchDeviceStatsIfNeeded()
       ]);
     }
-  }, [dateRange, platform, selectedProjectIndex, isDemoMode, authToken, isStaticMode, loadOverviewStats, loadDimensionStats, activeDimension, fetchDeviceStatsIfNeeded]);
+  }, [dateRange, platform, selectedProjectIndex, isDemoMode, authToken, isStaticMode, fetchProjects, loadOverviewStats, loadDimensionStats, activeDimension, fetchDeviceStatsIfNeeded]);
 
   return {
     isDemoMode, setIsDemoMode,

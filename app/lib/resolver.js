@@ -165,12 +165,13 @@ async function resolve(resource, params = {}, fetchFn) {
 
   const twoDaysAgo = new Date(Date.now() - 2 * 86400000).toISOString().split('T')[0];
   const isRecentSalesReport = (resource === 'apple:sales_report' && params.dateStr && params.dateStr >= twoDaysAgo);
+  const isScrapeResource = String(resource).startsWith('scrape:');
 
   // 1. In-Memory Cache
   const memHit = cache.get(key, resource);
   if (memHit !== undefined) {
     const isMissing = (memHit === null || memHit === '__EMPTY__' || memHit === 'NO_DATA');
-    if (!isRecentSalesReport || !isMissing) {
+    if ((!isRecentSalesReport && !isScrapeResource) || !isMissing) {
       metrics.hits.cache++;
       logTier(resource, 'cache');
       return memHit;
@@ -181,7 +182,7 @@ async function resolve(resource, params = {}, fetchFn) {
   const dbHit = dbGet(resource, params);
   if (dbHit !== undefined) {
     const isMissing = (dbHit === null || dbHit === '__EMPTY__' || dbHit === 'NO_DATA');
-    if (!isRecentSalesReport || !isMissing) {
+    if ((!isRecentSalesReport && !isScrapeResource) || !isMissing) {
       metrics.hits.db++;
       cache.set(key, dbHit); // Backfill Tier 1
       logTier(resource, 'db');
@@ -193,7 +194,7 @@ async function resolve(resource, params = {}, fetchFn) {
   const fileHit = fileGet(key, resource);
   if (fileHit !== undefined) {
     const isMissing = (fileHit === null || fileHit === '__EMPTY__' || fileHit === 'NO_DATA');
-    if (!isRecentSalesReport || !isMissing) {
+    if ((!isRecentSalesReport && !isScrapeResource) || !isMissing) {
       metrics.hits.file++;
       cache.set(key, fileHit); // Backfill Tier 1
       if (fileHit !== null) dbUpsert(resource, params, fileHit); // Backfill Tier 2
@@ -207,8 +208,8 @@ async function resolve(resource, params = {}, fetchFn) {
   logTier(resource, 'api');
   const value = await singleFlight(key, fetchFn);
 
-  // Backfill all faster tiers (including null for negative caching)
-  if (value !== undefined) {
+  // Backfill all faster tiers (never negative-cache null scrape results)
+  if (value !== undefined && !(isScrapeResource && value === null)) {
     cache.set(key, value);
     if (value !== null) {
       dbUpsert(resource, params, value);

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Command, X, Check, Star, LayoutDashboard, ShoppingBag, BarChart3, Tag, FileText, Settings, BookOpen, RefreshCw, Calendar, Sparkles } from 'lucide-react';
+import { Search, Command, X, Check, Star, LayoutDashboard, Smartphone, ShoppingBag, Image as ImageIcon, BarChart3, Tag, Edit3, FileText, Settings, BookOpen, RefreshCw, Calendar, Sparkles } from 'lucide-react';
 import AppIcon from './AppIcon';
 import { PlayStoreIcon, AppleStoreIcon } from './icons/StoreIcons';
 import clsx from 'clsx';
@@ -22,7 +22,8 @@ export default function CommandPaletteModal({
   setDateRange,
   refreshData,
   switchToDemoMode,
-  openShortcutsHelp
+  openShortcutsHelp,
+  openChangelog
 }) {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
@@ -44,9 +45,12 @@ export default function CommandPaletteModal({
   // Build searchable items list
   const pagesList = [
     { type: 'page', id: 'page-dash', label: 'Dashboard Overview', path: '/', icon: LayoutDashboard, category: 'Pages' },
-    { type: 'page', id: 'page-store', label: 'Store ASO & Product Page', path: '/store', icon: ShoppingBag, category: 'Pages' },
+    { type: 'page', id: 'page-details', label: 'App Details', path: '/details', icon: Smartphone, category: 'Pages' },
     { type: 'page', id: 'page-retention', label: 'Analytics & Retention', path: '/retention', icon: BarChart3, category: 'Pages' },
+    { type: 'page', id: 'page-store', label: 'Store ASO & Product Page', path: '/store', icon: ShoppingBag, category: 'Pages' },
+    { type: 'page', id: 'page-screenshots', label: 'Screenshot Studio', path: '/screenshots', icon: ImageIcon, category: 'Pages' },
     { type: 'page', id: 'page-releases', label: 'Releases & Version Tracking', path: '/releases', icon: Tag, category: 'Pages' },
+    { type: 'page', id: 'page-notes', label: 'Notes & Strategy', path: '/notes', icon: Edit3, category: 'Pages' },
     { type: 'page', id: 'page-reports', label: 'Reports & Export', path: '/reports', icon: FileText, category: 'Pages' },
     { type: 'page', id: 'page-config', label: 'Configuration & Settings', path: '/config', icon: Settings, category: 'Pages' },
     { type: 'page', id: 'page-glossary', label: 'Metrics Glossary', path: '/glossary', icon: BookOpen, category: 'Pages' },
@@ -63,6 +67,7 @@ export default function CommandPaletteModal({
   const actionsList = [
     { type: 'action', id: 'act-refresh', label: 'Refresh Data & Clear Cache', action: () => refreshData?.(), icon: RefreshCw, category: 'Actions' },
     { type: 'action', id: 'act-shortcuts', label: 'View Keyboard Shortcuts', action: () => openShortcutsHelp?.(), icon: Command, category: 'Actions' },
+    { type: 'action', id: 'act-changelog', label: "View Changelog / What's New", action: () => openChangelog?.(), icon: Sparkles, category: 'Actions' },
     { type: 'action', id: 'act-demo', label: 'Switch to Demo Mode', action: () => switchToDemoMode?.(), icon: Sparkles, category: 'Actions' },
   ];
 
@@ -70,7 +75,7 @@ export default function CommandPaletteModal({
     { type: 'app', id: 'app-all', name: 'All Apps (Combined Portfolio)', project: 'all', platform: 'all', category: 'Apps' },
     ...projects.map(p => ({
       type: 'app',
-      id: `app-${p.packageName || p.index}`,
+      id: `app-${p.platform || 'app'}-${p.packageName || p.index}`,
       name: p.name,
       packageName: p.packageName,
       platform: p.platform,
@@ -219,7 +224,7 @@ export default function CommandPaletteModal({
               {filteredApps.length > 0 && (
                 <div>
                   <div className="px-3 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                    Apps ({filteredApps.length})
+                    Apps ({filteredApps.filter(a => a.project !== 'all').length})
                   </div>
                   {filteredApps.map((item) => {
                     const idx = globalCounter++;

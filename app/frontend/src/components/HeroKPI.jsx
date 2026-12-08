@@ -3,7 +3,7 @@ import { Zap, ShieldCheck, Cpu, Activity, Star, Download, ExternalLink, Globe, T
 import InfoTooltip from './InfoTooltip';
 import { getHealthBand, HEALTH_SIGNAL_COUNT } from '../lib/healthScore';
 import { apiFetch } from '../lib/api';
-import { formatNumber, formatDataFreshness } from '../lib/format';
+import { formatNumber, formatDataFreshness, decodeHtmlEntities } from '../lib/format';
 
 const BAND_STYLES = {
   emerald: {
@@ -30,10 +30,17 @@ const BAND_STYLES = {
     bg: 'bg-rose-500/10',
     glow: 'bg-rose-500/10',
   },
+  slate: {
+    text: 'text-slate-400',
+    border: 'border-white/10',
+    bg: 'bg-white/5',
+    glow: 'bg-slate-500/10',
+  },
 };
 
 export default function HeroKPI({ value, signals = [], totalInstalls, activeDevices, activeProject, authToken, isStaticMode, lastDataDate, hasUninstallData = true }) {
-  const band = getHealthBand(value);
+  const hasInsufficientData = !Array.isArray(signals) || signals.length < 3;
+  const band = hasInsufficientData ? { label: 'Insufficient Data', color: 'slate' } : getHealthBand(value);
   const styles = BAND_STYLES[band.color] || BAND_STYLES.blue;
   const isApple = activeProject?.platform === 'apple' || activeProject?.platform === 'appstore' || hasUninstallData === false;
   const hasTelemetry = !isApple && typeof activeDevices === 'number' && activeDevices > 0;
@@ -175,17 +182,18 @@ export default function HeroKPI({ value, signals = [], totalInstalls, activeDevi
             )}
           </div>
           <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight mb-2 flex items-baseline">
-            {value}
+            {hasInsufficientData ? '—' : value}
             <span className={`ml-3 text-xs sm:text-sm font-bold ${styles.text} flex items-center`}>
               <span className="w-2 h-2 rounded-full bg-current inline-block mr-1.5" />
               {band.label}
             </span>
           </h1>
           <p className="text-white/60 max-w-md text-sm">
-            {band.label === 'Excellent' && "Your app is in great shape. Keep focusing on growth and feature parity."}
-            {band.label === 'Good' && (isApple ? "Overall performance is solid. Monitor slight regressions in ratings or retention." : "Overall performance is solid. Monitor slight regressions in ratings or uninstalls.")}
-            {band.label === 'Needs Work' && (isApple ? "Some metrics are underperforming. Check your rating trends and active retention." : "Some metrics are underperforming. Check your rating trends and uninstall rates.")}
-            {band.label === 'At Risk' && "Immediate action recommended. Significant issues detected in retention or ratings."}
+            {hasInsufficientData && `At least 3 health signals are required to compute a composite score (currently ${signals.length} of ${HEALTH_SIGNAL_COUNT}).`}
+            {!hasInsufficientData && band.label === 'Excellent' && "Your app is in great shape. Keep focusing on growth and feature parity."}
+            {!hasInsufficientData && band.label === 'Good' && (isApple ? "Overall performance is solid. Monitor slight regressions in ratings or retention." : "Overall performance is solid. Monitor slight regressions in ratings or uninstalls.")}
+            {!hasInsufficientData && band.label === 'Needs Work' && (isApple ? "Some metrics are underperforming. Check your rating trends and active retention." : "Some metrics are underperforming. Check your rating trends and uninstall rates.")}
+            {!hasInsufficientData && band.label === 'At Risk' && "Immediate action recommended. Significant issues detected in retention or ratings."}
           </p>
 
           {/* Health Score Breakdown by Signals */}
@@ -269,7 +277,7 @@ export default function HeroKPI({ value, signals = [], totalInstalls, activeDevi
 
                 {storeDetails.summary && (
                   <p className="text-xs text-white/70 bg-white/5 p-3 rounded-xl border border-white/5 leading-relaxed">
-                    {storeDetails.summary}
+                    {decodeHtmlEntities(storeDetails.summary)}
                   </p>
                 )}
               </div>

@@ -10,13 +10,15 @@ import {
 import MetricCard from '../components/MetricCard';
 import PortfolioAsoScores from '../components/PortfolioAsoScores';
 import { saveCachedAudit, getCachedAudit, getCachedAuditStats, getAppAsoAudit } from '../lib/asoCache';
-import { formatNumber, formatRate } from '../lib/format';
+import { formatNumber, formatRate, decodeHtmlEntities } from '../lib/format';
 import { apiFetch } from '../lib/api';
 import AppIcon from '../components/AppIcon';
+import { PlayStoreIcon, AppleStoreIcon } from '../components/icons/StoreIcons';
 import KeywordHintsRadar from '../components/KeywordHintsRadar';
 import MetadataLinterPanel from '../components/MetadataLinterPanel';
 import PppPricingCalculator from '../components/PppPricingCalculator';
 import CampaignLinksManager from '../components/CampaignLinksManager';
+import KeywordRankHistoryChart from '../components/KeywordRankHistoryChart';
 import { MOCK_PROJECTS } from '../lib/mockData';
 import { findProject, getProjectUrlSegment } from '../lib/projectUtils';
 
@@ -26,21 +28,17 @@ function clsx(...classes) {
 
 const PROVIDER_PRESET_MODELS = {
   gemini: [
-    { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash (Latest Flash / Recommended)' },
-    { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite (Recommended Lightweight)' },
-    { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash-Lite' },
-    { id: 'gemini-3.8-pro', name: 'Gemini 3.8 Pro (Advanced Reasoning)' },
-    { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash' },
-    { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash Lite' },
-    { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro' },
+    { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash (Recommended)' },
+    { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash-Lite (Lightweight)' },
+    { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro (Advanced Reasoning)' },
     { id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash' },
     { id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash' },
     { id: 'gemini-1.5-pro', name: 'Gemini 1.5 Pro' }
   ],
   openai: [
-    { id: 'gpt-5-nano', name: 'GPT-5 Nano (Ultra-fast)' },
-    { id: 'gpt-4.1-nano', name: 'GPT-4.1 Nano (Balanced)' },
-    { id: 'gpt-4o-mini', name: 'GPT-4o Mini' },
+    { id: 'gpt-4o-mini', name: 'GPT-4o Mini (Recommended)' },
+    { id: 'gpt-4.1-mini', name: 'GPT-4.1 Mini' },
+    { id: 'gpt-4.1-nano', name: 'GPT-4.1 Nano (Ultra-fast)' },
     { id: 'gpt-4o', name: 'GPT-4o (Flagship Multimodal)' },
     { id: 'o3-mini', name: 'o3-mini (Reasoning)' },
     { id: 'o1', name: 'o1 (Complex Reasoning)' }
@@ -214,8 +212,13 @@ function AsoAppSwitcher({ projects, activeProject, isAllScope, platform, onSelec
       {projects.map(p => {
         const active = !isAllScope && activeProject && p.index === activeProject.index && p.platform === activeProject.platform;
         return (
-          <button key={`${p.platform}-${p.index}`} id={`aso-switch-${p.platform}-${p.index}`} role="tab" aria-selected={!!active} onClick={() => go(p)} className={pill(active)} title={p.packageName}>
+          <button key={`${p.platform}-${p.index}`} id={`aso-switch-${p.platform}-${p.index}`} role="tab" aria-selected={!!active} onClick={() => go(p)} className={pill(active)} title={`${p.name} (${p.platform === 'apple' ? 'iOS' : 'Android'}) — ${p.packageName}`}>
             <AppIcon iconUrl={p.iconUrl} name={p.name} platform={p.platform} className="w-5 h-5 rounded-md shrink-0" />
+            {p.platform === 'apple' ? (
+              <AppleStoreIcon size={11} className={active ? "text-sky-200 shrink-0" : "text-sky-300/80 shrink-0"} />
+            ) : (
+              <PlayStoreIcon size={11} className={active ? "text-emerald-200 shrink-0" : "text-emerald-400/80 shrink-0"} />
+            )}
             <span className="max-w-[140px] truncate">{p.name}</span>
           </button>
         );
@@ -337,7 +340,7 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
         short_description: asoData.listingSnapshot.short_desc || '',
         subtitle: asoData.listingSnapshot.subtitle || '',
         keyword_field: 'fitness,macro,diet,planner,calorie',
-        description: asoData.listingSnapshot.description || 'Track your daily goals with AI assistance and instant analytics.'
+        description: decodeHtmlEntities(asoData.listingSnapshot.description) || 'Track your daily goals with AI assistance and instant analytics.'
       }));
     }
   }, [asoData]);
@@ -1312,8 +1315,8 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
               className="bg-transparent text-xs font-bold text-white outline-none cursor-pointer"
             >
               {(aiStatus.providers?.length > 0 ? aiStatus.providers : [
-                { id: 'gemini', model: 'gemini-3.8-flash', available: true },
-                { id: 'openai', model: 'gpt-5-nano', available: true },
+                { id: 'gemini', model: 'gemini-2.5-flash', available: true },
+                { id: 'openai', model: 'gpt-4o-mini', available: true },
                 { id: 'anthropic', model: 'claude-3-7-sonnet-latest', available: true }
               ]).map(p => (
                 <option key={p.id} value={p.id} disabled={!p.available} className="bg-slate-800 text-white">
@@ -1347,25 +1350,13 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
               <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Custom ID</span>
               <input
                 type="text"
-                placeholder="e.g. gemini-3.8-flash"
+                placeholder="e.g. gemini-2.5-flash"
                 value={customModel === '__custom__' ? '' : customModel}
                 onChange={(e) => setCustomModel(e.target.value)}
                 className="bg-transparent text-xs font-semibold text-slate-200 outline-none w-28 placeholder-slate-600"
               />
             </div>
           )}
-
-          <div className="flex items-center border-l border-white/10 pl-3">
-            <button
-              onClick={handleRepullStoreData}
-              disabled={repullLoading}
-              className="px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
-              title="Repull fresh store metadata directly from App Store / Play Store and update cache"
-            >
-              <RefreshCw size={12} className={clsx(repullLoading && "animate-spin text-accent-blue")} />
-              <span>{repullLoading ? "Repulling..." : "Repull Data"}</span>
-            </button>
-          </div>
         </div>
       </div>
 
@@ -1421,7 +1412,11 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
               </div>
               {!stats?.storeImpressions && (
                 <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded font-mono">
-                  Sample Data (Requires Apple Analytics API)
+                  {effectivePlatform === 'apple' || effectivePlatform === 'ios'
+                    ? 'Sample Data (Requires Apple Analytics API)'
+                    : effectivePlatform === 'google' || effectivePlatform === 'play' || effectivePlatform === 'android'
+                      ? 'Sample Data (Requires Play Console API)'
+                      : 'Sample Data (Requires Store Analytics API)'}
                 </span>
               )}
             </div>
@@ -1937,6 +1932,14 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
                 Add target terms or expand seeds via zero-cost autocomplete. Click <strong>Check All</strong> or the per-keyword <strong><TrendingUp size={11} className="inline mx-0.5" /></strong> button to poll live store search rankings up to top 50.
               </p>
             </div>
+
+            {/* Rank History & Distribution Chart */}
+            <KeywordRankHistoryChart
+              keywords={asoData?.keywords || []}
+              ranks={asoData?.ranks || []}
+              rankAlerts={asoData?.rankAlerts || []}
+              competitorChangelog={asoData?.competitorChangelog || []}
+            />
 
             {/* Keyword Opportunity Table */}
             <div className="overflow-x-auto custom-scrollbar">

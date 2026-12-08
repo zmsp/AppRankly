@@ -60,18 +60,33 @@ const ensureDirectoriesAndTemplates = (dataDirOption, configPathOption) => {
         appleVendorId: "12345678",
         PlaystoreConsoleUrl: "https://play.google.com/console",
         ntfyTopic: "",
+        notifications: {
+          enabled: true,
+          events: {
+            statsDigest: true,
+            churnAnomaly: true,
+            negativeReviews: true,
+            rankSwings: true,
+            githubGrowth: true
+          },
+          minDailyInstalls: 0,
+          minRankSwing: 5,
+          maxNegativeReviewRating: 2,
+          minCooldownMinutes: 0
+        },
         refreshIntervalHours: 1,
         statsCheckRangeDays: 30,
         activeStartHour: 9,
         activeEndHour: 20,
         appMetadata: {},
         ignoredPackages: [],
+        githubRepos: ["https://github.com/zmsp/AppRankly"],
         ai: {
           defaultProvider: "openai",
           providers: {
             openai: {
               apiKey: "",
-              model: "gpt-5-nano"
+              model: "gpt-4o-mini"
             },
             anthropic: {
               apiKey: "",
@@ -79,7 +94,7 @@ const ensureDirectoriesAndTemplates = (dataDirOption, configPathOption) => {
             },
             gemini: {
               apiKey: "",
-              model: "gemini-3.8-flash"
+              model: "gemini-2.5-flash"
             }
           }
         }

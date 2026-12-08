@@ -155,6 +155,11 @@ export const generateDemoTrends = (startDateStr, endDateStr) => {
     const deviceInstalls = Math.floor(alphaInstalls * 1.1) + Math.floor(betaInstalls * 1.1) + Math.floor(gammaInstalls * 1.1);
     const uninstalls = alphaUninstalls + betaUninstalls + gammaUninstalls;
     const upgrades = upgradesAlpha + upgradesBeta + upgradesGamma;
+    const dailyRating = parseFloat((4.25 + Math.sin(i / 4) * 0.28).toFixed(2));
+    const totalRating = parseFloat((4.42 + (i / Math.max(1, diffDays)) * 0.12).toFixed(2));
+    const crashRate = parseFloat(Math.max(0.15, 0.72 + Math.cos(i / 3) * 0.25).toFixed(2));
+    const anrRate = parseFloat(Math.max(0.05, 0.22 + Math.sin(i / 4) * 0.08).toFixed(2));
+    const revenue = parseFloat((145 + Math.sin(i / 2.5) * 45 + (i % 7 === 5 || i % 7 === 6 ? 35 : 0)).toFixed(2));
 
     return {
       date: formattedDate,
@@ -165,7 +170,20 @@ export const generateDemoTrends = (startDateStr, endDateStr) => {
       dailyUserUninstalls: uninstalls,
       dailyDeviceInstalls: deviceInstalls,
       upgrades: upgrades,
-      netGrowth: userInstalls - uninstalls
+      netGrowth: userInstalls - uninstalls,
+      dailyAvgRating: dailyRating,
+      totalAvgRating: totalRating,
+      crashRate,
+      anrRate,
+      revenue,
+      netRevenue: revenue,
+      ratingsDistribution: {
+        1: 42 + i,
+        2: 68 + i,
+        3: 185 + i * 2,
+        4: 610 + i * 5,
+        5: 2450 + i * 18
+      }
     };
   }).filter(Boolean);
 
@@ -196,8 +214,112 @@ export const generateDemoTrends = (startDateStr, endDateStr) => {
     }
   };
 
-  return { dailyTrends, appTrends, platformTotals };
+  const weekdayAverages = { 0: 1420, 1: 1290, 2: 1350, 3: 1410, 4: 1520, 5: 1690, 6: 1610 };
+  const weekdayUninstallAverages = { 0: 680, 1: 710, 2: 695, 3: 720, 4: 740, 5: 760, 6: 650 };
+
+  return { dailyTrends, appTrends, platformTotals, weekdayAverages, weekdayUninstallAverages };
 };
+
+export function generateDemoRevenue(startDateStr, endDateStr) {
+  const { dailyTrends } = generateDemoTrends(startDateStr, endDateStr);
+  const dailyFinancials = dailyTrends.map((d, idx) => ({
+    date: d.date,
+    proceeds: d.revenue || 150,
+    units: 24 + (idx % 12) + Math.floor(Math.sin(idx / 2) * 6)
+  }));
+  const totalProceeds = Math.round(dailyFinancials.reduce((s, d) => s + d.proceeds, 0) * 100) / 100;
+  const subUnits = dailyFinancials.reduce((s, d) => s + Math.round(d.units * 0.55), 0);
+  const iapUnits = dailyFinancials.reduce((s, d) => s + Math.round(d.units * 0.35), 0);
+  const paidUnits = dailyFinancials.reduce((s, d) => s + Math.max(1, Math.round(d.units * 0.1)), 0);
+  const freeUnits = dailyTrends.reduce((s, d) => s + Math.round((d.dailyInstalls || 0) * 0.15), 0);
+
+  return {
+    totalUnits: freeUnits + paidUnits + iapUnits + subUnits,
+    totalProceeds,
+    freeUnits,
+    paidUnits,
+    subscriptionUnits: subUnits,
+    iapUnits,
+    currencyBreakdown: { USD: totalProceeds * 0.68, EUR: totalProceeds * 0.19, GBP: totalProceeds * 0.13 },
+    countryBreakdown: {
+      US: { units: Math.round((paidUnits + iapUnits + subUnits) * 0.46), proceeds: totalProceeds * 0.52 },
+      GB: { units: Math.round((paidUnits + iapUnits + subUnits) * 0.15), proceeds: totalProceeds * 0.16 },
+      DE: { units: Math.round((paidUnits + iapUnits + subUnits) * 0.12), proceeds: totalProceeds * 0.12 },
+      CA: { units: Math.round((paidUnits + iapUnits + subUnits) * 0.10), proceeds: totalProceeds * 0.11 },
+      AU: { units: Math.round((paidUnits + iapUnits + subUnits) * 0.08), proceeds: totalProceeds * 0.09 }
+    },
+    productTypeBreakdown: {
+      free_download: freeUnits,
+      subscription: subUnits,
+      in_app_purchase: iapUnits,
+      paid_download: paidUnits
+    },
+    dailyFinancials
+  };
+}
+
+export function generateDemoFunnel(startDateStr, endDateStr) {
+  const { dailyTrends } = generateDemoTrends(startDateStr, endDateStr);
+  const daily = dailyTrends.map((d, i) => {
+    const search = 1800 + Math.round(Math.sin(i / 2) * 320);
+    const browse = 740 + Math.round(Math.cos(i / 3) * 140);
+    const appRef = 290 + (i % 5) * 20;
+    const webRef = 180 + (i % 4) * 15;
+    const impressions = search + browse + appRef + webRef;
+    const pageViews = Math.round(impressions * 0.24);
+    const taps = Math.round(impressions * 0.12);
+    return {
+      date: d.date,
+      impressions,
+      pageViews,
+      taps,
+      sources: {
+        'App Store search': search,
+        'App Store browse': browse,
+        'App referrer': appRef,
+        'Web referrer': webRef
+      }
+    };
+  });
+
+  const impressions = daily.reduce((s, d) => s + d.impressions, 0);
+  const pageViews = daily.reduce((s, d) => s + d.pageViews, 0);
+  const taps = daily.reduce((s, d) => s + d.taps, 0);
+  const installs = Math.round(pageViews * 0.34);
+
+  return {
+    totals: {
+      impressions,
+      pageViews,
+      taps,
+      installs,
+      tapThroughRate: parseFloat(((pageViews / Math.max(1, impressions)) * 100).toFixed(2)),
+      conversionRate: parseFloat(((installs / Math.max(1, pageViews)) * 100).toFixed(2))
+    },
+    bySource: [
+      { sourceType: 'App Store search', impressions: Math.round(impressions * 0.6), pageViews: Math.round(pageViews * 0.64), taps: Math.round(taps * 0.65) },
+      { sourceType: 'App Store browse', impressions: Math.round(impressions * 0.24), pageViews: Math.round(pageViews * 0.2), taps: Math.round(taps * 0.19) },
+      { sourceType: 'App referrer', impressions: Math.round(impressions * 0.1), pageViews: Math.round(pageViews * 0.1), taps: Math.round(taps * 0.1) },
+      { sourceType: 'Web referrer', impressions: Math.round(impressions * 0.06), pageViews: Math.round(pageViews * 0.06), taps: Math.round(taps * 0.06) }
+    ],
+    daily
+  };
+}
+
+export function generateDemoDimensionSeries(startDateStr, endDateStr) {
+  const { dailyTrends } = generateDemoTrends(startDateStr, endDateStr);
+  const dates = dailyTrends.map((d) => d.date);
+  const len = Math.max(1, dates.length - 1);
+  return {
+    dates,
+    series: [
+      { label: 'v2.4.0', values: dates.map((_, i) => Math.round(12000 + (i / len) * 72000)) },
+      { label: 'v2.3.1', values: dates.map((_, i) => Math.round(68000 - (i / len) * 42000)) },
+      { label: 'v2.3.0', values: dates.map((_, i) => Math.round(28000 - (i / len) * 18000)) },
+      { label: 'v2.2.0', values: dates.map((_, i) => Math.max(2500, Math.round(12000 - (i / len) * 8000))) }
+    ]
+  };
+}
 
 export const MOCK_RELEASES = [
   {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink, Link, useLocation } from 'react-router-dom';
 import logoImg from '../assets/logo.png';
 import {
   LayoutDashboard,
@@ -12,7 +12,8 @@ import {
   BookOpen,
   Coffee,
   Edit3,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Sparkles
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { getProjectUrlSegment } from '../lib/projectUtils';
@@ -56,9 +57,12 @@ export default function Sidebar({
   platform,
   setPlatform,
   setRawPlatform,
+  setPlatformAndProject,
   projects = [],
   selectedProjectIndex,
-  setSelectedProjectIndex
+  setSelectedProjectIndex,
+  appVersion,
+  onOpenChangelog
 }) {
   const location = useLocation();
 
@@ -86,12 +90,27 @@ export default function Sidebar({
           "p-3 md:p-5 flex items-center justify-between border-b border-white/5",
           collapsed && "md:justify-center md:px-0"
         )}>
-          <div className="flex items-center space-x-3 min-w-0">
+          <Link
+            to={`/all/all${location.search}`}
+            onClick={() => {
+              if (window.innerWidth < 768) {
+                setCollapsed(true);
+              }
+              if (setPlatformAndProject) {
+                setPlatformAndProject('all', 'all');
+              } else {
+                if (setPlatform) setPlatform('all');
+                if (setSelectedProjectIndex) setSelectedProjectIndex('all');
+              }
+            }}
+            className="flex items-center space-x-3 min-w-0 hover:opacity-90 transition-opacity cursor-pointer"
+            title="AppRankly — Combined Portfolio Overview"
+          >
             <img src={logoImg} alt="AppRankly" className="w-8 h-8 md:w-9 md:h-9 rounded-xl shadow-lg shadow-accent-blue/20 flex-shrink-0" />
             {(!collapsed || window.innerWidth < 768) && (
               <span className="font-extrabold text-lg md:text-xl tracking-tight text-white whitespace-nowrap overflow-hidden text-ellipsis">AppRankly</span>
             )}
-          </div>
+          </Link>
           {/* Mobile Close Button */}
           <button
             onClick={() => setCollapsed(true)}
@@ -119,7 +138,7 @@ export default function Sidebar({
                 const projSegment = selectedProjectIndex || 'all';
                 const searchStr = location.search;
 
-                let targetPath = `/${platSegment}/all${searchStr}`;
+                let targetPath = `/all/all${searchStr}`;
                 if (item.id !== 'overview') {
                   const actualProj = (item.id === 'details' && (projSegment === 'all' || !projSegment) && projects.length > 0)
                     ? getProjectUrlSegment(projects[0])
@@ -136,7 +155,12 @@ export default function Sidebar({
                         setCollapsed(true);
                       }
                       if (item.id === 'overview') {
-                        if (setSelectedProjectIndex) setSelectedProjectIndex('all');
+                        if (setPlatformAndProject) {
+                          setPlatformAndProject('all', 'all');
+                        } else {
+                          if (setPlatform) setPlatform('all');
+                          if (setSelectedProjectIndex) setSelectedProjectIndex('all');
+                        }
                       } else if (item.id === 'details') {
                         if ((selectedProjectIndex === 'all' || !selectedProjectIndex) && projects.length > 0) {
                           const firstSeg = getProjectUrlSegment(projects[0]);
@@ -174,6 +198,33 @@ export default function Sidebar({
 
         {/* My Apps & Support */}
         <div className="p-2 md:p-3 border-t border-white/5 mt-auto space-y-2">
+          {onOpenChangelog && (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.innerWidth < 768) {
+                  setCollapsed(true);
+                }
+                onOpenChangelog();
+              }}
+              className={clsx(
+                "w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white border border-white/10 transition-all font-semibold text-xs whitespace-nowrap overflow-hidden min-h-[40px]",
+                collapsed && "md:justify-center md:px-0"
+              )}
+              title={collapsed ? `What's New${appVersion ? ` (v${appVersion})` : ''}` : "View GitHub Changelog"}
+            >
+              <span className="flex items-center space-x-2.5 min-w-0">
+                <Sparkles size={16} className="flex-shrink-0 text-accent-blue" />
+                {(!collapsed || window.innerWidth < 768) && <span>What's New</span>}
+              </span>
+              {(!collapsed || window.innerWidth < 768) && appVersion && (
+                <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono text-slate-300">
+                  v{appVersion}
+                </span>
+              )}
+            </button>
+          )}
+
           <a
             href="https://apps.shahadat.us/"
             target="_blank"

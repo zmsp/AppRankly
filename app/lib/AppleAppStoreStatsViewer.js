@@ -574,7 +574,7 @@ class AppleAppStoreStatsViewer {
       return item;
     });
 
-    return results.sort((a, b) => b.totalInstalls - a.totalInstalls).slice(0, 15);
+    return results.sort((a, b) => b.totalInstalls - a.totalInstalls);
   }
 
   async listPackages() {

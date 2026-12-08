@@ -61,6 +61,10 @@ Cohort retention heatmaps, active retention proxies, survival curves, stickiness
 Mine store autocomplete for zero-cost keyword discovery, check keyword ranks, audit listing health, and generate metadata variants with your choice of AI provider (OpenAI, Anthropic, or Gemini).
 ![AI-Powered ASO Studio](images/screenshot/aso_screenshot.png)
 
+### Screenshot Studio
+Design App Store & Google Play promotional screenshots with device bezels, AI-generated copy, multi-language localization, live store previews, and 1-click PNG/ZIP export.
+![Screenshot Studio](images/screenshot/screenshot_studio.png)
+
 ### Reports & Data Exports
 Export overview stats, daily trends, dimension breakdowns, or full raw data archive bundles for offline analysis.
 ![Reports & Data Exports](images/screenshot/reports.png)

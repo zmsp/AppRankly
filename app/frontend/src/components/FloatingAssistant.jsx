@@ -13,13 +13,11 @@ import { findProject, getProjectUrlSegment } from '../lib/projectUtils';
 import { apiFetch } from '../lib/api';
 
 const DEFAULT_MODEL_OPTIONS = [
-  { id: 'gemini:gemini-3.8-flash', name: 'Google (Gemini 3.8 Flash - Latest)', provider: 'gemini', model: 'gemini-3.8-flash' },
-  { id: 'gemini:gemini-3.5-flash-lite', name: 'Google (Gemini 3.5 Flash-Lite - Recommended Lightweight)', provider: 'gemini', model: 'gemini-3.5-flash-lite' },
-  { id: 'gemini:gemini-3.1-flash-lite', name: 'Google (Gemini 3.1 Flash-Lite)', provider: 'gemini', model: 'gemini-3.1-flash-lite' },
-  { id: 'gemini:gemini-2.5-flash-lite', name: 'Google (Gemini 2.5 Flash Lite)', provider: 'gemini', model: 'gemini-2.5-flash-lite' },
-  { id: 'gemini:gemini-3.8-pro', name: 'Google (Gemini 3.8 Pro)', provider: 'gemini', model: 'gemini-3.8-pro' },
-  { id: 'openai:gpt-5-nano', name: 'OpenAI (GPT-5 nano)', provider: 'openai', model: 'gpt-5-nano' },
+  { id: 'gemini:gemini-2.5-flash', name: 'Google (Gemini 2.5 Flash - Recommended)', provider: 'gemini', model: 'gemini-2.5-flash' },
+  { id: 'gemini:gemini-2.5-flash-lite', name: 'Google (Gemini 2.5 Flash-Lite)', provider: 'gemini', model: 'gemini-2.5-flash-lite' },
+  { id: 'gemini:gemini-2.5-pro', name: 'Google (Gemini 2.5 Pro)', provider: 'gemini', model: 'gemini-2.5-pro' },
   { id: 'openai:gpt-4o-mini', name: 'OpenAI (GPT-4o mini)', provider: 'openai', model: 'gpt-4o-mini' },
+  { id: 'openai:gpt-4.1-nano', name: 'OpenAI (GPT-4.1 nano)', provider: 'openai', model: 'gpt-4.1-nano' },
   { id: 'openai:gpt-4o', name: 'OpenAI (GPT-4o)', provider: 'openai', model: 'gpt-4o' },
   { id: 'anthropic:claude-3-7-sonnet-latest', name: 'Anthropic (Claude 3.7 Sonnet)', provider: 'anthropic', model: 'claude-3-7-sonnet-latest' },
   { id: 'anthropic:claude-haiku-4-5-20251001', name: 'Anthropic (Claude Haiku 4.5)', provider: 'anthropic', model: 'claude-haiku-4-5-20251001' },
@@ -30,6 +28,7 @@ function getPageContext(pathname) {
   let matchedKey = '/';
   if (pathname.startsWith('/retention')) matchedKey = '/retention';
   else if (pathname.startsWith('/store')) matchedKey = '/store';
+  else if (pathname.startsWith('/screenshots')) matchedKey = '/screenshots';
   else if (pathname.startsWith('/details')) matchedKey = '/details';
   else if (pathname.startsWith('/releases')) matchedKey = '/releases';
   else if (pathname.startsWith('/notes')) matchedKey = '/notes';
@@ -45,6 +44,8 @@ function getPageContext(pathname) {
 }
 
 export default function FloatingAssistant({
+  isOpen: controlledIsOpen,
+  onClose,
   projects = [],
   selectedProjectIndex = 'all',
   platform = 'all',
@@ -66,14 +67,19 @@ export default function FloatingAssistant({
   const navigate = useNavigate();
   const currentPageContext = getPageContext(location.pathname);
 
-  const [isOpen, setIsOpen] = useState(false);
+  const [localIsOpen, setLocalIsOpen] = useState(false);
+  const isOpen = controlledIsOpen !== undefined ? controlledIsOpen : localIsOpen;
+  const setIsOpen = (val) => {
+    if (onClose && !val) onClose();
+    else setLocalIsOpen(val);
+  };
   const [activeTab, setActiveTab] = useState('chat'); // 'chat' or 'notes'
   const [showSettings, setShowSettings] = useState(false);
   const [isSqlMode, setIsSqlMode] = useState(false);
 
   // --- AI Chat Logic ---
   const [modelOptions, setModelOptions] = useState(DEFAULT_MODEL_OPTIONS);
-  const [selectedModelId, setSelectedModelId] = useState('gemini:gemini-3.8-flash');
+  const [selectedModelId, setSelectedModelId] = useState('gemini:gemini-2.5-flash');
   const [chatInput, setChatInput] = useState('');
   const [messages, setMessages] = useState([]);
   const [isSending, setIsSending] = useState(false);
@@ -476,32 +482,9 @@ export default function FloatingAssistant({
 
   return (
     <>
-      {/* Compact Floating Pill */}
-      <div className="fixed bottom-5 right-6 z-40 flex items-center bg-slate-900/90 backdrop-blur-xl border border-white/20 rounded-full shadow-2xl overflow-hidden p-1 gap-1 animate-in fade-in slide-in-from-bottom-3 duration-300">
-        <button
-          onClick={() => toggleOpen('chat')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-all text-xs font-semibold ${activeTab === 'chat' && isOpen ? 'bg-accent-blue text-slate-950 shadow-md shadow-accent-blue/30 font-bold' : 'text-slate-300 hover:text-white hover:bg-white/10'}`}
-          title="Ask Rankly AI"
-        >
-          <Sparkles size={14} className={activeTab === 'chat' && isOpen ? 'scale-110' : 'text-accent-blue'} />
-          <span>Ask Rankly</span>
-        </button>
-
-        <div className="w-[1px] h-4 bg-white/20" />
-
-        <button
-          onClick={() => toggleOpen('notes')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-all text-xs font-semibold ${activeTab === 'notes' && isOpen ? 'bg-indigo-500 text-white shadow-md shadow-indigo-500/30 font-bold' : 'text-slate-300 hover:text-white hover:bg-white/10'}`}
-          title="Quick Notes"
-        >
-          <Notebook size={14} className={activeTab === 'notes' && isOpen ? 'scale-110' : 'text-indigo-400'} />
-          <span>Notes</span>
-        </button>
-      </div>
-
-      {/* Floating Interface Window */}
+      {/* Assistant Drawer (triggered from TopBar) */}
       {isOpen && (
-        <div className="fixed bottom-28 right-6 z-50 w-80 sm:w-96 glass-card rounded-2xl border border-white/20 shadow-2xl flex flex-col max-h-[580px] bg-slate-900/95 backdrop-blur-xl text-xs overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
+        <div className="fixed top-16 sm:top-20 right-4 sm:right-6 z-50 w-80 sm:w-96 glass-card rounded-2xl border border-white/20 shadow-2xl flex flex-col max-h-[calc(100vh-6rem)] bg-slate-900/95 backdrop-blur-xl text-xs overflow-hidden animate-in fade-in slide-in-from-top-3 duration-200">
           {renderHeader()}
 
           {/* Settings Panel (Chat or Notes) */}
@@ -605,6 +588,24 @@ export default function FloatingAssistant({
                     )}
                   </div>
                 ))}
+                {messages.length === 1 && messages[0]?.role === 'assistant' && currentPageContext.suggestedPrompts?.length > 0 && !isSending && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {currentPageContext.suggestedPrompts.slice(0, 3).map((promptText, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={async () => {
+                          const newMessages = [...messages, { role: 'user', content: promptText }];
+                          setMessages(newMessages);
+                          await executeChatRequest(newMessages);
+                        }}
+                        className="text-left text-[11px] px-2.5 py-1.5 rounded-xl bg-accent-blue/10 hover:bg-accent-blue/20 border border-accent-blue/25 text-sky-200 hover:text-white transition-all cursor-pointer leading-snug"
+                      >
+                        {promptText}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {isSending && (
                   <div className="flex items-center space-x-2 text-slate-400 text-[11px] p-2">
                     <Loader2 size={14} className="animate-spin text-accent-blue" />

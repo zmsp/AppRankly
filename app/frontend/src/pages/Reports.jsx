@@ -49,7 +49,9 @@ export default function Reports({ stats, dimensionStats, activeDimension = 'coun
 
   const badgeProject = (currentProject.bundleId || currentProject.packageName)
     ? currentProject
-    : (projects.find(p => p.bundleId || p.packageName) || null);
+    : (projects.find(p => (!platform || platform === 'all' || p.platform === platform) && (p.bundleId || p.packageName))
+       || projects.find(p => p.bundleId || p.packageName)
+       || null);
   const pkgId = badgeProject?.bundleId || badgeProject?.packageName || '';
   const effectivePlatform = badgeProject?.platform || (platform && platform !== 'all' ? platform : 'google');
 

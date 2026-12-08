@@ -87,7 +87,7 @@ export default function MetricCard({ label, value, sublabel, trend, icon: Icon, 
       {contextRange && (
         <div className="mt-3 pt-2 border-t border-white/5 flex items-center justify-between text-[11px] text-slate-400">
           <span>{contextLabel}</span>
-          <span className="font-mono text-slate-300 font-semibold">{contextRange}</span>
+          <span className="font-mono text-slate-300 font-semibold">{String(contextRange).replace(/^As of\s+/i, '')}</span>
         </div>
       )}
 

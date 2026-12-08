@@ -1,8 +1,20 @@
-import { MOCK_GITHUB_REPOS } from './mockData';
+import { MOCK_GITHUB_REPOS, generateDemoRevenue, generateDemoFunnel, generateDemoDimensionSeries } from './mockData';
 
 export async function apiFetch(url, options = {}, authToken = null, isStaticMode = false) {
   // If in static mode, redirect API calls to local JSON files
   if (isStaticMode) {
+    if (url.startsWith('/api/analytics/revenue')) {
+      return new Response(JSON.stringify(generateDemoRevenue('2026-10-01', '2026-10-30')), { status: 200 });
+    }
+    if (url.startsWith('/api/analytics/funnel')) {
+      return new Response(JSON.stringify(generateDemoFunnel('2026-10-01', '2026-10-30')), { status: 200 });
+    }
+    if (url.startsWith('/api/analytics/dimension-series')) {
+      return new Response(JSON.stringify(generateDemoDimensionSeries('2026-10-01', '2026-10-30')), { status: 200 });
+    }
+    if (url.startsWith('/api/analytics/ratings')) {
+      return new Response(JSON.stringify({ daily: [], summary: { averageRating: 0, totalRatings: 0, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } }, negativeAlertsCount: 0 }), { status: 200 });
+    }
     if (url === '/api/projects') return fetch('data/projects.json');
     if (url === '/api/stats') {
       const body = options.body ? JSON.parse(options.body) : {};
@@ -100,6 +112,31 @@ export async function apiFetch(url, options = {}, authToken = null, isStaticMode
         rows,
         rowCount: rows.length
       }), { status: 200 });
+    }
+    if (url.startsWith('/api/changelog')) {
+      const currentVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.0.0';
+      const repoUrl = 'https://github.com/zmsp/AppRankly';
+      try {
+        const ghRes = await fetch('https://api.github.com/repos/zmsp/AppRankly/releases?per_page=15', {
+          headers: { Accept: 'application/vnd.github+json' },
+        });
+        if (!ghRes.ok) throw new Error(`GitHub API HTTP ${ghRes.status}`);
+        const raw = await ghRes.json();
+        const releases = Array.isArray(raw)
+          ? raw.filter(r => r && !r.draft).map(r => ({
+              id: r.id,
+              tag: r.tag_name || '',
+              name: r.name || r.tag_name || 'Release',
+              body: r.body || '',
+              publishedAt: r.published_at || r.created_at || null,
+              url: r.html_url || `${repoUrl}/releases`,
+              prerelease: Boolean(r.prerelease),
+            }))
+          : [];
+        return new Response(JSON.stringify({ currentVersion, repoUrl, releases }), { status: 200 });
+      } catch (err) {
+        return new Response(JSON.stringify({ currentVersion, repoUrl, releases: [], error: err.message }), { status: 200 });
+      }
     }
   }
 

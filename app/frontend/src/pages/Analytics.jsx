@@ -22,8 +22,13 @@ import DimensionChart from '../components/DimensionChart';
 import TrendChart from '../components/TrendChart';
 import CombinedInstallsChart from '../components/CombinedInstallsChart';
 import RetentionCohortHeatmap from '../components/RetentionCohortHeatmap';
-import RetentionSurvivalChart from '../components/RetentionSurvivalChart';
+import RetentionSurvivalChart, { computeSurvivalEstimates } from '../components/RetentionSurvivalChart';
 import ChurnAnomalyTable from '../components/ChurnAnomalyTable';
+import RatingsTrendChart from '../components/RatingsTrendChart';
+import WeekdaySeasonalityChart from '../components/WeekdaySeasonalityChart';
+import VitalsStabilityChart from '../components/VitalsStabilityChart';
+import RevenueTrackerPanel from '../components/RevenueTrackerPanel';
+import AcquisitionFunnelChart from '../components/AcquisitionFunnelChart';
 import SkeletonDashboard from '../components/SkeletonDashboard';
 import { findProject } from '../lib/projectUtils';
 
@@ -38,9 +43,14 @@ export default function Analytics({
   platform,
   projects = [],
   selectedProjectIndex,
+  dateRange,
+  authToken,
+  isStaticMode,
+  isDemoMode,
   refreshData,
   switchToDemoMode
 }) {
+  const [analyticsTab, setAnalyticsTab] = useState('retention'); // 'retention' | 'ratings' | 'monetization'
   const [isLogarithmic, setIsLogarithmic] = useState(true);
   const [chartViewMode, setChartViewMode] = useState('survival'); // 'survival' | 'trends'
   const [searchTerm, setSearchTerm] = useState('');
@@ -190,14 +200,35 @@ export default function Analytics({
         <div>
           <h2 className="text-2xl font-bold text-white flex items-center gap-2">
             <Users className="text-accent-blue" size={26} />
-            Retention & User Survival Analytics
+            Retention & Deep Analytics
           </h2>
           <p className="text-sm text-white/50">
-            Monitor active retention proxies, cohort decay heatmaps, stickiness, and churn risk intelligence
+            Cohort retention, ratings trajectory, weekday seasonality, monetization, and store funnel
           </p>
         </div>
-        <div className="flex items-center space-x-2">
-          <span className="px-3 py-1 rounded-full text-xs font-bold bg-white/5 border border-white/10 text-white/70">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center bg-white/5 p-1 rounded-xl border border-white/10 text-xs">
+            {[
+              { id: 'retention', label: 'Retention & Cohorts' },
+              { id: 'ratings', label: 'Ratings & Seasonality' },
+              { id: 'monetization', label: 'Monetization & Funnel' }
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setAnalyticsTab(tab.id)}
+                className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
+                  analyticsTab === tab.id
+                    ? 'bg-accent-blue text-slate-950 shadow-sm'
+                    : 'text-white/60 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <span className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/5 border border-white/10 text-white/70">
             {isAllProjects
               ? 'Portfolio Overview'
               : (effectivePlatform === 'apple' || effectivePlatform === 'ios')
@@ -208,6 +239,46 @@ export default function Analytics({
           </span>
         </div>
       </div>
+
+      {analyticsTab === 'ratings' && (
+        <div className="space-y-6">
+          <RatingsTrendChart
+            dailyTrends={dailyTrends}
+            ratingsDistribution={stats?.ratingsDistribution}
+            averageRating={stats?.averageRating}
+            releases={releases}
+          />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <WeekdaySeasonalityChart
+              weekdayAverages={stats?.weekdayAverages}
+              weekdayUninstallAverages={stats?.weekdayUninstallAverages}
+            />
+            <VitalsStabilityChart dailyTrends={dailyTrends} />
+          </div>
+        </div>
+      )}
+
+      {analyticsTab === 'monetization' && (
+        <div className="space-y-6">
+          <RevenueTrackerPanel
+            packageName={activeProject?.packageName}
+            dateRange={dateRange}
+            authToken={authToken}
+            isStaticMode={isStaticMode}
+            isDemoMode={isDemoMode}
+          />
+          <AcquisitionFunnelChart
+            packageName={activeProject?.packageName}
+            dateRange={dateRange}
+            authToken={authToken}
+            isStaticMode={isStaticMode}
+            isDemoMode={isDemoMode}
+          />
+        </div>
+      )}
+
+      {analyticsTab === 'retention' && (
+      <>
 
       {/* Executive Retention KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
@@ -248,19 +319,26 @@ export default function Analytics({
             </div>
           </div>
           <div className="flex items-baseline space-x-3">
-            <div>
-              <span className="text-[10px] text-white/40 block">Day 1</span>
-              <span className="text-xl font-bold text-indigo-300 font-mono">
-                {Math.round(Math.min(85, Math.max(40, activeRetentionRate * 1.3)))}%
-              </span>
-            </div>
-            <span className="text-white/20">/</span>
-            <div>
-              <span className="text-[10px] text-white/40 block">Day 30</span>
-              <span className="text-xl font-bold text-indigo-300 font-mono">
-                {Math.round(Math.max(8, activeRetentionRate * 0.45))}%
-              </span>
-            </div>
+            {(() => {
+              const est = computeSurvivalEstimates(dailyTrends);
+              return (
+                <>
+                  <div>
+                    <span className="text-[10px] text-white/40 block">Day 1</span>
+                    <span className="text-xl font-bold text-indigo-300 font-mono">
+                      {Math.round(est.d1)}%
+                    </span>
+                  </div>
+                  <span className="text-white/20">/</span>
+                  <div>
+                    <span className="text-[10px] text-white/40 block">Day 30</span>
+                    <span className="text-xl font-bold text-indigo-300 font-mono">
+                      {Math.round(est.d30)}%
+                    </span>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
 
@@ -409,8 +487,11 @@ export default function Analytics({
             ) : (
               <TrendChart
                 data={dailyTrends}
+                releases={releases}
                 platform={platform}
                 isLogarithmic={isLogarithmic}
+                forecast={stats?.linearForecast}
+                anomalies={churnAnomalies}
               />
             )}
           </div>
@@ -548,6 +629,8 @@ export default function Analytics({
           </table>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

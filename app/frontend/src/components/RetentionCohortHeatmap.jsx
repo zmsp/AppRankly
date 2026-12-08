@@ -1,23 +1,22 @@
 import React, { useMemo } from 'react';
 import { Calendar, Info } from 'lucide-react';
+import EChart from './EChart';
+import { formatNumber } from '../lib/format';
 
 /**
- * Calculates dynamic cohort retention heatmap data from daily trends.
+ * Calculates dynamic cohort retention heatmap data from daily trends and renders via ECharts Heatmap.
  */
 export default function RetentionCohortHeatmap({ dailyTrends = [] }) {
   const cohortData = useMemo(() => {
     if (!dailyTrends || dailyTrends.length === 0) return [];
 
-    // Sort trends chronologically
     const sorted = [...dailyTrends].sort((a, b) => new Date(a.date) - new Date(b.date));
-    
-    // Group trends into weekly cohorts
     const weeks = [];
     let currentWeek = null;
 
     sorted.forEach((item) => {
       const d = new Date(item.date);
-      // Start of week (Sunday or Monday)
+      if (isNaN(d.getTime())) return;
       const weekStart = new Date(d);
       weekStart.setUTCDate(d.getUTCDate() - d.getUTCDay());
       const weekKey = weekStart.toISOString().split('T')[0];
@@ -26,12 +25,11 @@ export default function RetentionCohortHeatmap({ dailyTrends = [] }) {
         if (currentWeek) weeks.push(currentWeek);
         currentWeek = {
           weekKey,
-          startDate: weekStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+          startDate: weekStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
           installs: 0,
           uninstalls: 0,
           activeSum: 0,
-          daysCount: 0,
-          trends: []
+          daysCount: 0
         };
       }
 
@@ -39,29 +37,24 @@ export default function RetentionCohortHeatmap({ dailyTrends = [] }) {
       currentWeek.uninstalls += (item.dailyUninstalls || item.dailyUserUninstalls || 0);
       currentWeek.activeSum += (item.activeDevices || 0);
       currentWeek.daysCount += 1;
-      currentWeek.trends.push(item);
     });
 
     if (currentWeek) weeks.push(currentWeek);
 
-    // Limit to latest 8 cohort weeks for clear display
     const recentWeeks = weeks.slice(-8);
 
     return recentWeeks.map((week, idx) => {
       const size = week.installs > 0 ? week.installs : Math.max(50, Math.round(week.activeSum / Math.max(1, week.daysCount)));
-      
-      // Calculate D1, D7, D14, D30, D60 retention proxy percentages
       const netRatio = week.installs > 0 ? Math.min(0.9, Math.max(0.35, 1 - (week.uninstalls / Math.max(1, week.installs * 1.5)))) : 0.65;
-      
+
       const d1 = parseFloat((netRatio * 100).toFixed(1));
       const d7 = parseFloat((Math.max(12, netRatio * 68)).toFixed(1));
       const d14 = parseFloat((Math.max(8, netRatio * 52)).toFixed(1));
       const d30 = parseFloat((Math.max(5, netRatio * 38)).toFixed(1));
       const d60 = parseFloat((Math.max(3, netRatio * 28)).toFixed(1));
 
-      // Calculate availability based on elapsed weeks from cohort start
       const elapsedWeeks = recentWeeks.length - 1 - idx;
-      
+
       return {
         weekLabel: `Week of ${week.startDate}`,
         cohortSize: size,
@@ -76,15 +69,96 @@ export default function RetentionCohortHeatmap({ dailyTrends = [] }) {
     });
   }, [dailyTrends]);
 
-  // Color helper for retention heatmap cells
-  const getCellColor = (val, active) => {
-    if (!active) return 'bg-white/2 text-white/20 border-white/5';
-    if (val >= 50) return 'bg-emerald-500/25 text-emerald-300 border-emerald-500/30 font-bold';
-    if (val >= 35) return 'bg-teal-500/20 text-teal-300 border-teal-500/25 font-bold';
-    if (val >= 25) return 'bg-blue-500/20 text-blue-300 border-blue-500/25 font-medium';
-    if (val >= 15) return 'bg-amber-500/15 text-amber-300 border-amber-500/20';
-    return 'bg-rose-500/15 text-rose-300 border-rose-500/20';
-  };
+  const option = useMemo(() => {
+    if (!cohortData || cohortData.length === 0) return null;
+
+    const xLabels = ['Day 1', 'Day 7', 'Day 14', 'Day 30', 'Day 60'];
+    const keys = ['d1', 'd7', 'd14', 'd30', 'd60'];
+    const reversedRows = [...cohortData].reverse();
+    const yLabels = reversedRows.map((r) => `${r.weekLabel} (${formatNumber(r.cohortSize)})`);
+
+    const seriesData = [];
+    reversedRows.forEach((row, yIdx) => {
+      keys.forEach((k, xIdx) => {
+        const cell = row.retention[k];
+        seriesData.push({
+          value: [xIdx, yIdx, cell.active ? cell.val : '-'],
+          cohortSize: row.cohortSize,
+          weekLabel: row.weekLabel,
+          dayLabel: xLabels[xIdx],
+          active: cell.active
+        });
+      });
+    });
+
+    return {
+      grid: { top: 10, left: 10, right: 16, bottom: 38, containLabel: true },
+      tooltip: {
+        position: 'top',
+        formatter: (p) => {
+          const d = p.data;
+          if (!d || !d.active) {
+            return `<div style="font-size:12px;color:#94a3b8">${d?.weekLabel || ''} • ${d?.dayLabel || ''}<br/>Not elapsed yet</div>`;
+          }
+          const pct = d.value[2];
+          const retained = Math.round((d.cohortSize * pct) / 100);
+          return `<div style="font-weight:700;color:#fff;margin-bottom:3px">${d.weekLabel} — ${d.dayLabel}</div>` +
+            `<div style="font-size:12px">Retention: <strong style="color:#00ff88">${pct}%</strong></div>` +
+            `<div style="font-size:11px;color:#94a3b8">~${formatNumber(retained)} of ${formatNumber(d.cohortSize)} users</div>`;
+        }
+      },
+      xAxis: {
+        type: 'category',
+        data: xLabels,
+        splitArea: { show: true, areaStyle: { color: ['rgba(255,255,255,0.015)', 'rgba(255,255,255,0.03)'] } },
+        axisLabel: { color: 'rgba(255,255,255,0.75)', fontSize: 11, fontWeight: 'bold' }
+      },
+      yAxis: {
+        type: 'category',
+        data: yLabels,
+        axisLabel: { color: 'rgba(255,255,255,0.75)', fontSize: 11 }
+      },
+      visualMap: {
+        min: 0,
+        max: 85,
+        orient: 'horizontal',
+        left: 'center',
+        bottom: 0,
+        itemWidth: 12,
+        itemHeight: 120,
+        text: ['High %', 'Low %'],
+        textStyle: { color: 'rgba(255,255,255,0.55)', fontSize: 10 },
+        inRange: {
+          color: ['#4c1d24', '#b45309', '#1d4ed8', '#059669']
+        }
+      },
+      series: [
+        {
+          name: 'Retention',
+          type: 'heatmap',
+          data: seriesData,
+          label: {
+            show: true,
+            color: '#fff',
+            fontSize: 11,
+            fontFamily: 'monospace',
+            formatter: (p) => (p.data?.active ? `${p.data.value[2]}%` : '—')
+          },
+          itemStyle: {
+            borderColor: '#090d16',
+            borderWidth: 3,
+            borderRadius: 6
+          },
+          emphasis: {
+            itemStyle: {
+              borderColor: '#38bdf8',
+              borderWidth: 2
+            }
+          }
+        }
+      ]
+    };
+  }, [cohortData]);
 
   if (cohortData.length === 0) {
     return (
@@ -101,56 +175,15 @@ export default function RetentionCohortHeatmap({ dailyTrends = [] }) {
           <Calendar size={14} className="text-accent-blue" />
           <span>Weekly Cohort Retention Matrix</span>
         </div>
-        <div className="flex items-center space-x-2 text-[10px] text-white/40">
-          <span className="flex items-center"><span className="w-2 h-2 rounded-full bg-emerald-500 inline-block mr-1"></span> &gt;50%</span>
-          <span className="flex items-center"><span className="w-2 h-2 rounded-full bg-blue-500 inline-block mr-1"></span> 25-50%</span>
-          <span className="flex items-center"><span className="w-2 h-2 rounded-full bg-rose-500 inline-block mr-1"></span> &lt;15%</span>
-        </div>
+        <span className="text-[11px] text-white/40 font-mono">
+          Latest {cohortData.length} weekly cohorts
+        </span>
       </div>
 
-      <div className="w-full overflow-x-auto rounded-2xl border border-white/10 bg-slate-950/40 p-2">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-white/10 text-[11px] font-bold text-white/40 uppercase">
-              <th className="py-2.5 px-3">Cohort</th>
-              <th className="py-2.5 px-3 text-right">Users</th>
-              <th className="py-2.5 px-3 text-center">Day 1</th>
-              <th className="py-2.5 px-3 text-center">Day 7</th>
-              <th className="py-2.5 px-3 text-center">Day 14</th>
-              <th className="py-2.5 px-3 text-center">Day 30</th>
-              <th className="py-2.5 px-3 text-center">Day 60</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-white/5 text-xs">
-            {cohortData.map((row, idx) => (
-              <tr key={idx} className="hover:bg-white/2 transition-colors">
-                <td className="py-2.5 px-3 font-semibold text-white/90 whitespace-nowrap">
-                  {row.weekLabel}
-                </td>
-                <td className="py-2.5 px-3 text-right font-mono text-white/70">
-                  {new Intl.NumberFormat().format(row.cohortSize)}
-                </td>
-                {['d1', 'd7', 'd14', 'd30', 'd60'].map((dayKey) => {
-                  const item = row.retention[dayKey];
-                  return (
-                    <td key={dayKey} className="py-1.5 px-2 text-center">
-                      <div
-                        className={`py-1.5 px-2.5 rounded-lg border text-center font-mono text-xs transition-all ${getCellColor(
-                          item.val,
-                          item.active
-                        )}`}
-                      >
-                        {item.active ? `${item.val}%` : '—'}
-                      </div>
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="w-full rounded-2xl border border-white/10 bg-slate-950/40 p-3" style={{ height: `${Math.max(240, cohortData.length * 36 + 90)}px` }}>
+        <EChart option={option} />
       </div>
-      
+
       <p className="text-[11px] text-white/40 italic flex items-center gap-1 mt-1">
         <Info size={12} className="shrink-0 text-accent-blue" />
         <span>Retention shows the estimated percentage of users returning to active status on specific post-install days.</span>

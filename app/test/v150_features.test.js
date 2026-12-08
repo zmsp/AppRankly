@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { PackageUtils, parseNumeric, getParsedInt } = require('../lib/PackageUtils');
-const { sendWebhookNotification, sendTelegramNotification, broadcastAlert } = require('../lib/notifier');
+const { sendWebhookNotification, sendTelegramNotification, broadcastAlert, shouldSendAlert, resetAlertCooldowns } = require('../lib/notifier');
 const resolver = require('../lib/resolver');
 
 console.log('Running v1.5.0 features test suite...');
@@ -88,6 +88,24 @@ async function testNotifier() {
   assert.ok(broadcastRes.slackResult.skipped);
   assert.ok(broadcastRes.telegramResult.skipped);
   console.log('✓ Notifier multi-channel gracefully handles empty configs');
+
+  // 4. Notification rules & anti-spam gating
+  resetAlertCooldowns();
+  assert.strictEqual(shouldSendAlert({ baseConfig: { notifications: { enabled: false } }, eventType: 'statsDigest' }).allowed, false);
+  assert.strictEqual(shouldSendAlert({ baseConfig: { notifications: { enabled: true, events: { rankSwings: false } } }, eventType: 'rankSwings' }).allowed, false);
+  assert.strictEqual(shouldSendAlert({ baseConfig: { notifications: { enabled: true, events: { rankSwings: false } } }, eventType: 'statsDigest' }).allowed, true);
+
+  const suppressed = await broadcastAlert({
+    title: 'Suppressed',
+    message: 'Should not send',
+    topic: 'test-topic',
+    baseConfig: { notifications: { enabled: true, events: { rankSwings: false } } },
+    eventType: 'rankSwings',
+    dryRun: true
+  });
+  assert.strictEqual(suppressed.skipped, true);
+  assert.strictEqual(suppressed.ntfyResult.skipped, true);
+  console.log('✓ Notifier rules & event filtering tests passed');
 }
 
 testNotifier().then(() => {

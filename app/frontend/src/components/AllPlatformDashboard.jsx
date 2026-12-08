@@ -2,13 +2,149 @@ import React, { useMemo } from 'react';
 import PortfolioSmallMultiples from './PortfolioSmallMultiples';
 import GitHubReposTracker from './GitHubReposTracker';
 import MetricCard from './MetricCard';
+import EChart from './EChart';
 import { Download } from 'lucide-react';
 import { PlayStoreIcon, AppleStoreIcon } from './icons/StoreIcons';
 import { formatNumber, formatAsOfDate } from '../lib/format';
+import { formatShortDate, normalizeDateStr } from '../lib/chartUtils';
 import { groupProjectsByPair } from '../lib/projectUtils';
 import { clsx } from 'clsx';
 
-export default function AllPlatformDashboard({ projects = [], filteredProjects, stats, platform = 'all', setSelectedProjectIndex, setPlatform, setPlatformAndProject, pairings, authToken, isStaticMode, isDemoMode }) {
+export function PlatformSplitCard({ projects = [], stats, platform = 'all' }) {
+  const { appleShare, googleShare, platformSplitOption } = useMemo(() => {
+    if (platform !== 'all' || !stats?.appTrends) {
+      return { appleShare: '0%', googleShare: '0%', platformSplitOption: null };
+    }
+
+    const byDateGoogle = new Map();
+    const byDateApple = new Map();
+    const seenSig = new Set();
+
+    projects.forEach((proj) => {
+      const platKey = `${proj.platform}:${proj.packageName || proj.bundleId}`;
+      const entry = stats.appTrends[platKey] || stats.appTrends[proj.packageName] || stats.appTrends[proj.bundleId] || stats.appTrends[proj.name];
+      const trendData = entry?.dailyTrends || entry?.trends || (Array.isArray(entry) ? entry : []);
+      if (!trendData.length) return;
+      const sig = `${proj.platform}:${proj.packageName || proj.bundleId}`;
+      if (seenSig.has(sig)) return;
+      seenSig.add(sig);
+
+      const targetMap = proj.platform === 'apple' ? byDateApple : byDateGoogle;
+      trendData.forEach((d) => {
+        const dt = normalizeDateStr(d.date);
+        if (!dt) return;
+        targetMap.set(dt, (targetMap.get(dt) || 0) + (d.dailyUserInstalls ?? d.dailyInstalls ?? 0));
+      });
+    });
+
+    const dates = Array.from(new Set([...byDateGoogle.keys(), ...byDateApple.keys()])).sort();
+    if (dates.length < 2) return { appleShare: '0%', googleShare: '0%', platformSplitOption: null };
+
+    const gTotal = Array.from(byDateGoogle.values()).reduce((s, v) => s + v, 0);
+    const aTotal = Array.from(byDateApple.values()).reduce((s, v) => s + v, 0);
+    if (gTotal === 0 || aTotal === 0) return { appleShare: '0%', googleShare: '0%', platformSplitOption: null };
+
+    const comb = gTotal + aTotal;
+    const gShare = comb > 0 ? `${((gTotal / comb) * 100).toFixed(1)}%` : '0%';
+    const aShare = comb > 0 ? `${((aTotal / comb) * 100).toFixed(1)}%` : '0%';
+
+    return {
+      appleShare: aShare,
+      googleShare: gShare,
+      platformSplitOption: {
+        grid: { top: 26, left: 10, right: 14, bottom: 10, containLabel: true },
+        tooltip: {
+          trigger: 'axis',
+          formatter: (params) => {
+            if (!params || !params.length) return '';
+            const rawDate = dates[params[0].dataIndex] || params[0].axisValue;
+            const total = params.reduce((s, p) => s + (p.value || 0), 0);
+            const lines = [`<div style="font-weight:700;color:#fff;margin-bottom:4px">${rawDate} (Total: ${formatNumber(total)})</div>`];
+            params.forEach((p) => {
+              const pct = total > 0 ? ((p.value / total) * 100).toFixed(0) : '0';
+              lines.push(
+                `<div style="display:flex;justify-content:space-between;gap:12px;font-size:12px;">` +
+                `<span>${p.marker}${p.seriesName}</span><strong style="font-family:monospace;color:#fff">${formatNumber(p.value)} (${pct}%)</strong></div>`
+              );
+            });
+            return lines.join('');
+          }
+        },
+        legend: { top: 0, right: 6, textStyle: { color: 'rgba(255,255,255,0.65)', fontSize: 10 } },
+        xAxis: {
+          type: 'category',
+          boundaryGap: false,
+          data: dates.map((d) => formatShortDate(d)),
+          axisLabel: { color: 'rgba(255,255,255,0.55)', fontSize: 10 }
+        },
+        yAxis: {
+          type: 'value',
+          axisLabel: { color: 'rgba(255,255,255,0.55)', fontSize: 10, formatter: (v) => formatNumber(v) }
+        },
+        series: [
+          {
+            name: 'Google Play',
+            type: 'line',
+            stack: 'platform',
+            smooth: 0.35,
+            showSymbol: false,
+            areaStyle: { opacity: 0.35 },
+            lineStyle: { color: '#34d399', width: 2 },
+            itemStyle: { color: '#34d399' },
+            data: dates.map((d) => byDateGoogle.get(d) || 0)
+          },
+          {
+            name: 'Apple App Store',
+            type: 'line',
+            stack: 'platform',
+            smooth: 0.35,
+            showSymbol: false,
+            areaStyle: { opacity: 0.35 },
+            lineStyle: { color: '#38bdf8', width: 2 },
+            itemStyle: { color: '#38bdf8' },
+            data: dates.map((d) => byDateApple.get(d) || 0)
+          }
+        ]
+      }
+    };
+  }, [platform, projects, stats?.appTrends]);
+
+  if (!platformSplitOption) return null;
+
+  return (
+    <div className="glass-card p-5 border border-white/10">
+      <div className="flex items-center justify-between mb-3">
+        <div>
+          <h3 className="text-sm font-bold text-white">Daily Platform Mix (iOS vs Android)</h3>
+          <p className="text-xs text-slate-400">Stacked daily install contribution across stores</p>
+        </div>
+        <div className="text-xs font-mono text-slate-300">
+          {appleShare} iOS • {googleShare} Android
+        </div>
+      </div>
+      <div className="h-[200px]">
+        <EChart option={platformSplitOption} />
+      </div>
+    </div>
+  );
+}
+
+export default function AllPlatformDashboard({
+  projects = [],
+  filteredProjects,
+  stats,
+  platform = 'all',
+  setSelectedProjectIndex,
+  setPlatform,
+  setPlatformAndProject,
+  pairings,
+  authToken,
+  isStaticMode,
+  isDemoMode,
+  showSplit = true,
+  showPortfolioGrid = true,
+  showGithub = true
+}) {
   const displayProjects = useMemo(() => {
     if (platform === 'all') {
       return groupProjectsByPair(projects, pairings?.paired || pairings);
@@ -128,6 +264,95 @@ export default function AllPlatformDashboard({ projects = [], filteredProjects, 
     return best && maxInstalls > 0 ? best : null;
   }, [displayProjects, stats]);
 
+  // Daily iOS vs Android stacked split series for platform === 'all'
+  const platformSplitOption = useMemo(() => {
+    if (platform !== 'all' || !stats?.appTrends) return null;
+
+    const byDateGoogle = new Map();
+    const byDateApple = new Map();
+    const seenSig = new Set();
+
+    projects.forEach((proj) => {
+      const platKey = `${proj.platform}:${proj.packageName || proj.bundleId}`;
+      const entry = stats.appTrends[platKey] || stats.appTrends[proj.packageName] || stats.appTrends[proj.bundleId] || stats.appTrends[proj.name];
+      const trendData = entry?.dailyTrends || entry?.trends || (Array.isArray(entry) ? entry : []);
+      if (!trendData.length) return;
+      const sig = `${proj.platform}:${proj.packageName || proj.bundleId}`;
+      if (seenSig.has(sig)) return;
+      seenSig.add(sig);
+
+      const targetMap = proj.platform === 'apple' ? byDateApple : byDateGoogle;
+      trendData.forEach((d) => {
+        const dt = normalizeDateStr(d.date);
+        if (!dt) return;
+        targetMap.set(dt, (targetMap.get(dt) || 0) + (d.dailyUserInstalls ?? d.dailyInstalls ?? 0));
+      });
+    });
+
+    const dates = Array.from(new Set([...byDateGoogle.keys(), ...byDateApple.keys()])).sort();
+    if (dates.length < 2) return null;
+
+    const gTotal = Array.from(byDateGoogle.values()).reduce((s, v) => s + v, 0);
+    const aTotal = Array.from(byDateApple.values()).reduce((s, v) => s + v, 0);
+    if (gTotal === 0 || aTotal === 0) return null;
+
+    return {
+      grid: { top: 26, left: 10, right: 14, bottom: 10, containLabel: true },
+      tooltip: {
+        trigger: 'axis',
+        formatter: (params) => {
+          if (!params || !params.length) return '';
+          const rawDate = dates[params[0].dataIndex] || params[0].axisValue;
+          const total = params.reduce((s, p) => s + (p.value || 0), 0);
+          const lines = [`<div style="font-weight:700;color:#fff;margin-bottom:4px">${rawDate} (Total: ${formatNumber(total)})</div>`];
+          params.forEach((p) => {
+            const pct = total > 0 ? ((p.value / total) * 100).toFixed(0) : '0';
+            lines.push(
+              `<div style="display:flex;justify-content:space-between;gap:12px;font-size:12px;">` +
+              `<span>${p.marker}${p.seriesName}</span><strong style="font-family:monospace;color:#fff">${formatNumber(p.value)} (${pct}%)</strong></div>`
+            );
+          });
+          return lines.join('');
+        }
+      },
+      legend: { top: 0, right: 6, textStyle: { color: 'rgba(255,255,255,0.65)', fontSize: 10 } },
+      xAxis: {
+        type: 'category',
+        boundaryGap: false,
+        data: dates.map((d) => formatShortDate(d)),
+        axisLabel: { color: 'rgba(255,255,255,0.55)', fontSize: 10 }
+      },
+      yAxis: {
+        type: 'value',
+        axisLabel: { color: 'rgba(255,255,255,0.55)', fontSize: 10, formatter: (v) => formatNumber(v) }
+      },
+      series: [
+        {
+          name: 'Google Play',
+          type: 'line',
+          stack: 'platform',
+          smooth: 0.35,
+          showSymbol: false,
+          areaStyle: { opacity: 0.35 },
+          lineStyle: { color: '#34d399', width: 2 },
+          itemStyle: { color: '#34d399' },
+          data: dates.map((d) => byDateGoogle.get(d) || 0)
+        },
+        {
+          name: 'Apple App Store',
+          type: 'line',
+          stack: 'platform',
+          smooth: 0.35,
+          showSymbol: false,
+          areaStyle: { opacity: 0.35 },
+          lineStyle: { color: '#38bdf8', width: 2 },
+          itemStyle: { color: '#38bdf8' },
+          data: dates.map((d) => byDateApple.get(d) || 0)
+        }
+      ]
+    };
+  }, [platform, projects, stats?.appTrends]);
+
   return (
     <div className="space-y-6">
       {/* Top Platform Overview Stat Cards */}
@@ -224,17 +449,40 @@ export default function AllPlatformDashboard({ projects = [], filteredProjects, 
         </div>
       )}
       
+      {/* Platform Split Stacked Area Chart */}
+      {showSplit && platformSplitOption && (
+        <div className="glass-card p-5 border border-white/10">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <h3 className="text-sm font-bold text-white">Daily Platform Mix (iOS vs Android)</h3>
+              <p className="text-xs text-slate-400">Stacked daily install contribution across stores</p>
+            </div>
+            <div className="text-xs font-mono text-slate-300">
+              {appleShare} iOS • {googleShare} Android
+            </div>
+          </div>
+          <div className="h-[200px]">
+            <EChart option={platformSplitOption} />
+          </div>
+        </div>
+      )}
+
       {/* App Portfolio Grid with Mini Sparkline Graphs */}
-      <div className="mt-8">
-        <PortfolioSmallMultiples
-          projects={displayProjects}
-          appTrends={stats?.appTrends || {}}
-          onSelectProject={setSelectedProjectIndex}
-        />
-      </div>
+      {showPortfolioGrid && (
+        <div className="mt-8">
+          <PortfolioSmallMultiples
+            projects={displayProjects}
+            rawAppCount={filteredProjects.length}
+            appTrends={stats?.appTrends || {}}
+            onSelectProject={setSelectedProjectIndex}
+          />
+        </div>
+      )}
 
       {/* GitHub Repository Tracking (Stars & Package Downloads) */}
-      <GitHubReposTracker authToken={authToken} isStaticMode={isStaticMode || isDemoMode} />
+      {showGithub && (
+        <GitHubReposTracker authToken={authToken} isStaticMode={isStaticMode || isDemoMode} />
+      )}
     </div>
   );
 }

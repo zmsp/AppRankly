@@ -92,7 +92,9 @@ async function checkAndAlertReviews({ apps = [], notifierConfig = {}, maxRating 
             topic: notifierConfig.topic,
             webhookUrl: notifierConfig.webhookUrl,
             slackWebhookUrl: notifierConfig.slackWebhookUrl,
-            telegram: notifierConfig.telegram
+            telegram: notifierConfig.telegram,
+            baseConfig: notifierConfig.baseConfig,
+            eventType: 'negativeReviews'
           });
         } catch (dispatchErr) {
           console.warn(`[ReviewWatcher] Alert dispatch failed for review ${reviewId}:`, dispatchErr.message);

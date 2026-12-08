@@ -71,7 +71,7 @@ const getScrapedAppleStoreData = async (identifier, options = {}) => {
     try {
       if (fs.existsSync(APPSTORE_CACHE_FILE)) {
         cache = JSON.parse(fs.readFileSync(APPSTORE_CACHE_FILE, "utf8"));
-        if (!force && cache[identifier]?.data) {
+        if (!force && cache[identifier]?.data && (cache[identifier].data.iconUrl || cache[identifier].data.icon)) {
           if (!cache[identifier].data.subtitle && (cache[identifier].data.trackViewUrl || cache[identifier].data.url)) {
             const webDetails = await scrapeAppleWebPageDetails(cache[identifier].data.trackViewUrl || cache[identifier].data.url);
             const metaOverrides = getAppMetadataOverrides(identifier, cache[identifier].data.bundleId);
@@ -132,6 +132,12 @@ const getScrapedAppleStoreData = async (identifier, options = {}) => {
           bundleId: item.bundleId
         };
         cache[identifier] = { timestamp: Date.now(), data: scraped };
+        if (item.bundleId && item.bundleId !== identifier) {
+          cache[item.bundleId] = { timestamp: Date.now(), data: scraped };
+        }
+        if (item.trackId && String(item.trackId) !== String(identifier)) {
+          cache[String(item.trackId)] = { timestamp: Date.now(), data: scraped };
+        }
         try { fs.writeFileSync(APPSTORE_CACHE_FILE, JSON.stringify(cache, null, 2)); } catch {}
         return scraped;
       }
@@ -164,7 +170,7 @@ const getScrapedPlayStoreData = async (appId, options = {}) => {
     try {
       if (fs.existsSync(PLAYSTORE_CACHE_FILE)) {
         cache = JSON.parse(fs.readFileSync(PLAYSTORE_CACHE_FILE, "utf8"));
-        if (!force && cache[appId]?.data) {
+        if (!force && cache[appId]?.data && (cache[appId].data.iconUrl || cache[appId].data.icon)) {
           return cache[appId].data;
         }
       }

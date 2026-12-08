@@ -22,6 +22,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { decodeHtmlEntities } from '../lib/format';
 import { findProject, getProjectUrlSegment } from '../lib/projectUtils';
 
 const STORE_SIZES = [
@@ -356,7 +357,20 @@ export default function Screenshots({
   const projectKey = activeProject?.packageName || activeProject?.bundleId || activeProject?.appId || 'default';
   const storageKey = `apprankly_screenshots_v1_${projectKey}`;
 
-  const [sizeId, setSizeId] = useState(STORE_SIZES[0].id);
+  const [sizeId, setSizeId] = useState(() => {
+    const plat = activeProject?.platform || platform;
+    return plat === 'google' ? 'gplay-phone' : STORE_SIZES[0].id;
+  });
+
+  // Sync default device frame size when switching between iOS and Android apps
+  useEffect(() => {
+    const plat = activeProject?.platform || platform;
+    if (plat === 'google') {
+      setSizeId(prev => (prev.startsWith('iphone') || prev.startsWith('ipad')) ? 'gplay-phone' : prev);
+    } else if (plat === 'apple') {
+      setSizeId(prev => prev === 'gplay-phone' ? 'iphone-69' : prev);
+    }
+  }, [activeProject?.platform, platform]);
   const [slides, setSlides] = useState(() => {
     try {
       const saved = localStorage.getItem(storageKey);
@@ -473,11 +487,13 @@ export default function Screenshots({
     fetchStoreContext(false);
   }, [fetchStoreContext]);
 
-  const handleSelectApp = (seg) => {
-    if (!seg) return;
-    const proj = findProject(projects, seg, platform) || projects.find(p => getProjectUrlSegment(p) === seg);
+  const handleSelectApp = (val) => {
+    if (!val) return;
+    const [plat, ...rest] = val.includes(':') ? val.split(':') : [platform, val];
+    const seg = rest.join(':');
+    const proj = findProject(projects, seg, plat) || projects.find(p => getProjectUrlSegment(p) === seg && (!plat || p.platform === plat));
     if (setPlatformAndProject && proj) {
-      setPlatformAndProject(proj.platform || platform || 'google', getProjectUrlSegment(proj));
+      setPlatformAndProject(proj.platform || plat || 'google', getProjectUrlSegment(proj));
     } else if (setSelectedProjectIndex) {
       setSelectedProjectIndex(seg);
     }
@@ -715,16 +731,16 @@ export default function Screenshots({
         <div className="flex flex-wrap items-center gap-2">
           {projects.length > 0 && (
             <select
-              value={activeProject ? getProjectUrlSegment(activeProject) : ''}
+              value={activeProject ? `${activeProject.platform}:${getProjectUrlSegment(activeProject)}` : ''}
               onChange={(e) => handleSelectApp(e.target.value)}
-              className="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-accent-blue max-w-[200px]"
+              className="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-accent-blue max-w-[220px]"
               title="Select app (updates page URL slug)"
             >
               {!activeProject && <option value="" className="bg-slate-900">Select app...</option>}
               {projects.map((p) => {
                 const seg = getProjectUrlSegment(p);
                 return (
-                  <option key={`${p.platform}-${seg}`} value={seg} className="bg-slate-900">
+                  <option key={`${p.platform}-${seg}`} value={`${p.platform}:${seg}`} className="bg-slate-900">
                     {p.name || p.title || p.packageName} ({p.platform === 'apple' ? 'iOS' : 'Android'})
                   </option>
                 );
@@ -829,15 +845,15 @@ export default function Screenshots({
         </div>
       )}
 
-      {/* Main Workspace */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Left: Live Canvas + Slide Strip */}
-        <div className="xl:col-span-7 space-y-4">
-          <div className="glass-card p-6 flex flex-col items-center justify-center min-h-[520px]">
+      {/* Main Workspace: Sticky device canvas on left, scrollable inspector controls on right */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left: Sticky Live Canvas + Slide Strip */}
+        <div className="lg:col-span-5 xl:col-span-6 lg:sticky lg:top-24 space-y-4">
+          <div className="glass-card p-4 sm:p-6 flex flex-col items-center justify-center min-h-[440px] lg:min-h-[520px]">
             <div className="relative flex items-center justify-center w-full">
               <canvas
                 ref={canvasRef}
-                className="max-h-[540px] max-w-full w-auto h-auto rounded-2xl shadow-2xl border border-white/10"
+                className="max-h-[520px] lg:max-h-[calc(100vh-260px)] max-w-full w-auto h-auto rounded-2xl shadow-2xl border border-white/10"
               />
             </div>
           </div>
@@ -888,8 +904,8 @@ export default function Screenshots({
           </div>
         </div>
 
-        {/* Right: Controls */}
-        <div className="xl:col-span-5 space-y-4">
+        {/* Right: Scrollable Inspector Controls */}
+        <div className="lg:col-span-7 xl:col-span-6 space-y-4">
           {/* AI Copy & Translation */}
           <div className="glass-card p-5 space-y-3">
             <div className="flex items-center justify-between">
@@ -905,7 +921,7 @@ export default function Screenshots({
             </div>
             {storeContext?.description && (
               <p className="text-[11px] text-slate-400 bg-white/5 border border-white/10 rounded-xl px-3 py-2 line-clamp-2">
-                {storeContext.summary || storeContext.description}
+                {decodeHtmlEntities(storeContext.summary || storeContext.description)}
               </p>
             )}
             <div className="flex gap-2">
