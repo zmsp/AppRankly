@@ -9,7 +9,7 @@ const rootPkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.j
 export default defineConfig({
   base: './',
   define: {
-    __APP_VERSION__: JSON.stringify(rootPkg.version || '2.3.0'),
+    __APP_VERSION__: JSON.stringify(rootPkg.version || '3.0.0'),
   },
   plugins: [react()],
   resolve: {

@@ -114,7 +114,7 @@ export async function apiFetch(url, options = {}, authToken = null, isStaticMode
       }), { status: 200 });
     }
     if (url.startsWith('/api/changelog')) {
-      const currentVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.3.0';
+      const currentVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.0.0';
       const repoUrl = 'https://github.com/zmsp/AppRankly';
       try {
         const ghRes = await fetch('https://api.github.com/repos/zmsp/AppRankly/releases?per_page=15', {
