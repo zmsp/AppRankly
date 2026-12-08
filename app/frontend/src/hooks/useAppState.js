@@ -443,7 +443,8 @@ export function useAppState() {
         supportedModels: {
           gemini: [
             { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash (Latest Flash / Recommended)', recommended: true },
-            { id: 'gemini-3.8-flash-lite', name: 'Gemini 3.8 Flash Lite (Latest Lite / Fast)' },
+            { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite (Recommended Lightweight)' },
+            { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash-Lite' },
             { id: 'gemini-3.8-pro', name: 'Gemini 3.8 Pro (Advanced Reasoning)' },
             { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash' },
             { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash Lite' },
@@ -887,6 +888,7 @@ ${telemetrySection}## 🎯 1. Title & Subtitle Keywords Optimization
       };
 
       const cacheKey = buildCacheKey({ type: 'dimension', ...body });
+      setDimensionStats(null);
       setDimensionLoading(true);
       const dimData = await cachedFetch(cacheKey, async () => {
         const dimRes = await apiFetch('/api/dimension', {
