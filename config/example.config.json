@@ -9,11 +9,32 @@
   "appleVendorId": "YOUR_APPLE_VENDOR_ID_8_DIGITS (App Store Connect -> Payments and Financial Reports -> Vendor Number at top left)",
   "PlaystoreConsoleUrl": "https://play.google.com/console/u/0/developers/YOUR_DEVELOPER_ID (URL of your Google Play Console homepage)",
   "ntfyTopic": "",
+  "notifications": {
+    "enabled": true,
+    "events": {
+      "statsDigest": true,
+      "churnAnomaly": true,
+      "negativeReviews": true,
+      "rankSwings": true,
+      "githubGrowth": true
+    },
+    "minDailyInstalls": 0,
+    "minRankSwing": 5,
+    "maxNegativeReviewRating": 2,
+    "minCooldownMinutes": 0
+  },
+  "webhookUrl": "https://discord.com/api/webhooks/YOUR_WEBHOOK_URL (Discord or generic webhook for daily briefs and alerts)",
+  "slackWebhookUrl": "https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK (Dedicated Slack Incoming Webhook for channel alerts)",
+  "telegram": {
+    "botToken": "YOUR_TELEGRAM_BOT_TOKEN",
+    "chatId": "YOUR_TELEGRAM_CHAT_ID"
+  },
   "refreshIntervalHours": 1,
   "statsCheckRangeDays": 30,
   "activeStartHour": 9,
   "activeEndHour": 20,
   "timezone": "America/New_York (Optional IANA timezone string, e.g. UTC, America/New_York. Defaults to server system time)",
+  "asoWatchCountries": ["us"],
   "appMetadata": {
     "com.example.app1": {
       "consoleAppId": "YOUR_CONSOLE_APP_ID_1 (Found in Play Console URL: .../app/YOUR_CONSOLE_APP_ID/app-dashboard)"
@@ -22,6 +43,13 @@
       "consoleAppId": "YOUR_CONSOLE_APP_ID_2 (Found in Play Console URL: .../app/YOUR_CONSOLE_APP_ID/app-dashboard)"
     }
   },
+  "combinedApps": [
+    {
+      "name": "My Cross-Platform App",
+      "android": "com.example.app1",
+      "ios": "com.example.app1.ios"
+    }
+  ],
   "ignoredPackages": [
     "com.example.internaltest",
     "com.example.deprecatedapp"
@@ -31,16 +59,25 @@
     "providers": {
       "openai": {
         "apiKey": "YOUR_OPENAI_API_KEY (Get from https://platform.openai.com/api-keys)",
-        "model": "gpt-4.1-nano"
+        "model": "gpt-4o-mini"
       },
       "anthropic": {
         "apiKey": "YOUR_ANTHROPIC_API_KEY (Get from https://console.anthropic.com/settings/keys)",
-        "model": "claude-3-5-sonnet-20241022"
+        "model": "claude-3-5-haiku-latest"
       },
       "gemini": {
         "apiKey": "YOUR_GEMINI_API_KEY (Get from https://aistudio.google.com/app/apikey)",
-        "model": "gemini-3.6-flash"
+        "model": "gemini-2.5-flash-lite"
       }
     }
+  },
+  "githubRepos": [
+    "https://github.com/YOUR_USERNAME/YOUR_REPO (List of GitHub repository URLs to track stars & package/release downloads)"
+  ],
+  "gitNotes": {
+    "remoteUrl": "https://github.com/YOUR_USERNAME/YOUR_REPO.git (Target repository URL)",
+    "username": "YOUR_GITHUB_USERNAME",
+    "password": "YOUR_GITHUB_TOKEN (Personal Access Token with 'repo' scope)",
+    "branch": "main (Optional: defaults to main)"
   }
 }
