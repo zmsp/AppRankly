@@ -115,6 +115,14 @@ export default function TopBar({
         {/* ── Command Palette Quick Launcher ── */}
         <button
           onClick={onOpenCommandPalette}
+          className="md:hidden w-8 h-8 rounded-[10px] flex items-center justify-center bg-white/5 border border-white/10 hover:bg-white/10 text-slate-300 hover:text-white transition-all shrink-0"
+          aria-label="Search or jump to"
+          title="Search apps, pages, date ranges (Cmd+K)"
+        >
+          <Search size={16} className="text-accent-blue" />
+        </button>
+        <button
+          onClick={onOpenCommandPalette}
           className="hidden md:flex items-center space-x-2 px-3 py-1.5 rounded-[10px] bg-white/5 border border-white/10 hover:bg-white/10 hover:border-white/20 text-slate-400 hover:text-white text-xs transition-all shrink-0"
           title="Search apps, pages, date ranges (Cmd+K)"
         >
