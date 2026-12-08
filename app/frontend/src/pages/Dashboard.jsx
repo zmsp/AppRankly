@@ -457,7 +457,7 @@ export default function Dashboard({
                       }
                     }}
                     className={clsx(
-                      "flex-1 sm:flex-none flex items-center justify-center space-x-1.5 px-2.5 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer border select-none whitespace-nowrap shrink-0",
+                      "flex-1 sm:flex-none flex items-center justify-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1 rounded-md text-[11px] sm:text-xs font-semibold transition-all cursor-pointer border select-none whitespace-nowrap shrink-0",
                       isSelected
                         ? `${tab.activeColor} shadow-sm font-bold`
                         : "border-transparent text-slate-400 hover:text-slate-200 hover:bg-white/5"

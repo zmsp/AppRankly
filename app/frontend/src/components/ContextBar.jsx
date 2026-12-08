@@ -70,8 +70,8 @@ export default function ContextBar({
   };
 
   return (
-    <div className="bg-slate-900/80 backdrop-blur-md border-b border-white/5 px-4 sm:px-8 py-2.5 flex flex-wrap items-center justify-between text-xs text-slate-300 gap-3 sticky top-16 z-20">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="bg-slate-900/80 backdrop-blur-md border-b border-white/5 px-3 sm:px-8 py-2.5 flex flex-wrap items-center justify-between text-xs text-slate-300 gap-2 sm:gap-3 sticky top-16 z-20 min-w-0 max-w-full overflow-x-hidden">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0 max-w-full">
         {/* App Store Style App Selector Dropdown */}
         <AppDropdownSelector
           projects={projects}

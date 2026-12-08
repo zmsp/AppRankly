@@ -160,7 +160,7 @@ function App() {
           onOpenQuickNotes={() => state.setQuickNotesOpen(true)}
         />
 
-        <main className="flex-1 overflow-y-auto p-4 md:p-8 pb-24 md:pb-28 custom-scrollbar">
+        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-4 md:p-8 pb-24 md:pb-28 custom-scrollbar">
           <React.Suspense fallback={<RouteFallback />}>
             <Routes>
               <Route path="/" element={<Dashboard {...state} viewMode="overview" />} />
