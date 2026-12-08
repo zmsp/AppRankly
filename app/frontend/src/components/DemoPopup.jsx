@@ -41,7 +41,7 @@ export default function DemoPopup({ isDemoMode }) {
               Live Interactive Demo
             </div>
             <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight mt-0.5">
-              Welcome to AppRankly v2.2
+              Welcome to AppRankly {typeof __APP_VERSION__ !== 'undefined' ? `v${__APP_VERSION__}` : ''}
             </h2>
           </div>
         </div>

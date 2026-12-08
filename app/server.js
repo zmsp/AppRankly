@@ -47,7 +47,8 @@ app.use(helmet({
       scriptSrc: ["'self'"],
       styleSrc: ["'self'", "'unsafe-inline'"],
       imgSrc: ["'self'", "data:", "https:"],
-      connectSrc: ["'self'", "https:"]
+      connectSrc: ["'self'", "https:"],
+      upgradeInsecureRequests: null
     }
   }
 }));
@@ -501,7 +502,7 @@ app.get("/api/badge/:platform/:packageName/:metric", async (req, res) => {
     const isApple = platform === 'apple' || platform === 'ios';
 
     const data = isApple ? await getScrapedAppleStoreData(packageName) : await getScrapedPlayStoreData(packageName);
-    
+
     let label = isApple ? 'App Store' : 'Google Play';
     let value = 'unknown';
     let color = '#3b82f6';
@@ -554,7 +555,7 @@ app.post("/api/store-details", authenticate, async (req, res) => {
   const CACHE_FILE = isApple ? APPSTORE_CACHE_FILE : PLAYSTORE_CACHE_FILE;
 
   let cache = {};
-  try { if (fs.existsSync(CACHE_FILE)) cache = JSON.parse(fs.readFileSync(CACHE_FILE, "utf8")); } catch (e) {}
+  try { if (fs.existsSync(CACHE_FILE)) cache = JSON.parse(fs.readFileSync(CACHE_FILE, "utf8")); } catch (e) { }
 
   const cached = cache[packageName];
   if (cacheOnly) return res.json(cached?.data || null);
@@ -839,7 +840,7 @@ async function buildProjectsList(baseConfig, { forceIcons = false } = {}) {
       };
     }));
     list.push(...resolvedGoogle);
-  } catch (e) {}
+  } catch (e) { }
 
   if (baseConfig.keyFilePath_apple) {
     try {
@@ -873,7 +874,7 @@ async function buildProjectsList(baseConfig, { forceIcons = false } = {}) {
         };
       }));
       list.push(...resolvedApple);
-    } catch (e) {}
+    } catch (e) { }
   }
 
   return list;
