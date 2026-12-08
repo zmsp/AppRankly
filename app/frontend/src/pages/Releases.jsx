@@ -10,6 +10,7 @@ export default function Releases({
   releases = [],
   stats,
   dimensionStats,
+  activeDimension,
   projects = [],
   selectedProjectIndex = 'all',
   platform = 'all',
@@ -333,7 +334,7 @@ export default function Releases({
 
   // Version adoption breakdown
   const versionBreakdown = useMemo(() => {
-    if (Array.isArray(dimensionStats) && dimensionStats.length > 0) {
+    if (activeDimension === 'app_version' && Array.isArray(dimensionStats) && dimensionStats.length > 0) {
       return dimensionStats;
     }
     if (!isDemoMode) return [];
@@ -343,7 +344,7 @@ export default function Releases({
       { label: 'v2.3.0', activeDevices: 11200, percentage: '8.7%' },
       { label: 'v2.2.0', activeDevices: 4550, percentage: '3.6%' }
     ];
-  }, [dimensionStats, metadataLatestVersion, isDemoMode]);
+  }, [activeDimension, dimensionStats, metadataLatestVersion, isDemoMode]);
 
   return (
     <div className="space-y-6 pb-16">
