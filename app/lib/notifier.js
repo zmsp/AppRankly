@@ -187,6 +187,11 @@ async function sendWebhookNotification({ message, title = 'AppRankly Alert', web
   if (!url || !url.trim()) return { success: false, skipped: true };
 
   const trimmedUrl = url.trim();
+  let parsedUrl;
+  try { parsedUrl = new URL(trimmedUrl); } catch (_) { parsedUrl = null; }
+  if (!parsedUrl || (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:')) {
+    return { success: false, error: 'Webhook URL must be an http(s) URL.' };
+  }
   const isSlack = trimmedUrl.includes('hooks.slack.com');
   const isDiscord = trimmedUrl.includes('discord.com');
 
@@ -228,18 +233,21 @@ async function sendWebhookNotification({ message, title = 'AppRankly Alert', web
     };
   }
 
+  // The test endpoints pass user-supplied URLs and return this result to the client:
+  // no redirects and no response bodies, so the server cannot be used to read internal URLs.
   try {
     const response = await axios.post(trimmedUrl, payload, {
       headers: { 'Content-Type': 'application/json' },
-      timeout: 8000
+      timeout: 8000,
+      maxRedirects: 0
     });
 
     console.log(`[Webhook] Notification sent to ${trimmedUrl}`);
-    return { success: true, data: response.data };
+    return { success: true, status: response.status };
   } catch (error) {
     const errMsg = error.response ? `HTTP ${error.response.status}: ${JSON.stringify(error.response.data)}` : error.message;
     console.error(`[Webhook] Failed to send to ${trimmedUrl}:`, errMsg);
-    return { success: false, error: errMsg };
+    return { success: false, error: error.response ? `HTTP ${error.response.status}` : error.message };
   }
 }
 
