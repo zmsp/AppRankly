@@ -56,10 +56,18 @@ const requireAdmin = (req, res, next) => {
   next();
 };
 
+// Without a configured password every request is anonymous and allowed (see authenticate),
+// so admin-only routes must stay reachable in that mode.
+const requireAdminWhenAuthEnabled = (req, res, next) => {
+  if (!isPasswordSet()) return next();
+  return requireAdmin(req, res, next);
+};
+
 module.exports = {
   JWT_SECRET,
   PASSWORD_FILE,
   isPasswordSet,
   authenticate,
-  requireAdmin
+  requireAdmin,
+  requireAdminWhenAuthEnabled
 };

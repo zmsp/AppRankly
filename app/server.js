@@ -11,7 +11,7 @@ require("dotenv").config();
 const rateLimit = require('express-rate-limit');
 
 const { DATA_DIR, getActualConfigPath, getBaseConfig, invalidateConfigCache, resolveKeyFilePath } = require("./lib/config");
-const { JWT_SECRET, PASSWORD_FILE, isPasswordSet, authenticate, requireAdmin } = require("./lib/auth");
+const { JWT_SECRET, PASSWORD_FILE, isPasswordSet, authenticate, requireAdmin, requireAdminWhenAuthEnabled } = require("./lib/auth");
 const { buildAppleViewer, buildGoogleViewer, fetchPackagesByPlatform, getIgnoredSet, isIgnored } = require("./lib/viewerFactory");
 const { getScrapedAppleStoreData, getScrapedPlayStoreData, getCachedStoreData, APPSTORE_CACHE_FILE, PLAYSTORE_CACHE_FILE } = require("./lib/scraper");
 const { getReleasesFromFile, saveReleasesToFile, RELEASES_FILE } = require("./lib/releases");
@@ -575,13 +575,13 @@ app.get("/api/integrations/status", authenticate, (req, res) => {
   });
 });
 
-app.get("/api/config", authenticate, (req, res) => {
+app.get("/api/config", authenticate, requireAdminWhenAuthEnabled, (req, res) => {
   const activePath = getActualConfigPath();
   if (!fs.existsSync(activePath)) return res.status(404).json({ error: "Config file not found" });
   try { res.json({ config: JSON.parse(fs.readFileSync(activePath, "utf8")), path: activePath }); } catch (err) { res.status(500).json({ error: "Failed to read config", details: err.message }); }
 });
 
-app.put("/api/config", authenticate, (req, res) => {
+app.put("/api/config", authenticate, requireAdminWhenAuthEnabled, (req, res) => {
   const activePath = getActualConfigPath();
   const { config } = req.body;
   if (!config) return res.status(400).json({ error: "config body is required" });
@@ -638,7 +638,7 @@ app.get("/api/ai/executive-brief", authenticate, async (req, res) => {
   }
 });
 
-app.post("/api/test/apple", authenticate, async (req, res) => {
+app.post("/api/test/apple", authenticate, requireAdminWhenAuthEnabled, async (req, res) => {
   const baseConfig = getBaseConfig();
   if (!baseConfig) return res.status(400).json({ success: false, error: "No config found" });
   try {
@@ -649,7 +649,7 @@ app.post("/api/test/apple", authenticate, async (req, res) => {
   } catch (err) { res.json({ success: false, error: err.message }); }
 });
 
-app.post("/api/test/google", authenticate, async (req, res) => {
+app.post("/api/test/google", authenticate, requireAdminWhenAuthEnabled, async (req, res) => {
   const baseConfig = getBaseConfig();
   if (!baseConfig) return res.status(400).json({ success: false, error: "No config found" });
   try {
@@ -660,7 +660,7 @@ app.post("/api/test/google", authenticate, async (req, res) => {
   } catch (err) { res.json({ success: false, error: err.message }); }
 });
 
-app.post("/api/test/ai", authenticate, async (req, res) => {
+app.post("/api/test/ai", authenticate, requireAdminWhenAuthEnabled, async (req, res) => {
   const { provider, model, apiKey } = req.body || {};
   try {
     const response = await require("./lib/ai").generateJSON({ system: "Reply status ok.", prompt: "Ping", schema: { type: "object", properties: { status: { type: "string" } }, required: ["status"] }, provider, customModel: model, customApiKey: apiKey, maxTokens: 10 });
@@ -668,7 +668,7 @@ app.post("/api/test/ai", authenticate, async (req, res) => {
   } catch (err) { res.json({ success: false, error: err.message }); }
 });
 
-app.post("/api/test/git", authenticate, async (req, res) => {
+app.post("/api/test/git", authenticate, requireAdminWhenAuthEnabled, async (req, res) => {
   const { remoteUrl, branch, username, password } = req.body || {};
   const baseConfig = getBaseConfig() || {};
   const gitConfig = baseConfig.gitNotes || baseConfig.git || {};
@@ -693,7 +693,7 @@ app.post("/api/test/git", authenticate, async (req, res) => {
   }
 });
 
-app.post("/api/test/github", authenticate, async (req, res) => {
+app.post("/api/test/github", authenticate, requireAdminWhenAuthEnabled, async (req, res) => {
   try {
     const { url, token } = req.body || {};
     if (!url) return res.json({ success: false, error: "Repository URL is required" });
@@ -736,7 +736,7 @@ function updateGitHubReposConfig(mutator) {
   return target.githubRepos;
 }
 
-app.post("/api/github/repos", authenticate, async (req, res) => {
+app.post("/api/github/repos", authenticate, requireAdminWhenAuthEnabled, async (req, res) => {
   try {
     const { url } = req.body || {};
     const parsed = parseGitHubUrl(url);
@@ -763,7 +763,7 @@ app.post("/api/github/repos", authenticate, async (req, res) => {
   }
 });
 
-app.delete("/api/github/repos", authenticate, (req, res) => {
+app.delete("/api/github/repos", authenticate, requireAdminWhenAuthEnabled, (req, res) => {
   try {
     const url = req.body?.url || req.query?.url;
     if (!url) {
@@ -1075,7 +1075,7 @@ app.delete("/api/notes/:id", authenticate, async (req, res) => {
 });
 
 app.get("/api/notes/:id/history", authenticate, async (req, res) => res.json({ success: true, history: await getNoteGitHistory(req.params.id) }));
-app.post("/api/notes/setup-git", authenticate, async (req, res) => {
+app.post("/api/notes/setup-git", authenticate, requireAdminWhenAuthEnabled, async (req, res) => {
   try {
     const result = await setupGitNotesRepo();
     res.json(result);
@@ -1130,8 +1130,8 @@ app.post("/api/releases/auto-detect", authenticate, async (req, res) => {
 app.get("/api/notifications", authenticate, async (req, res) => res.json(await syncNtfyTopicMessages(DATA_DIR, getBaseConfig()?.ntfyTopic || process.env.NTFY_TOPIC || '')));
 app.post("/api/notifications/clear", authenticate, (req, res) => res.json(clearNotifications(DATA_DIR, req.body?.id)));
 app.post("/api/notifications/mark-read", authenticate, (req, res) => res.json(markNotificationsRead(DATA_DIR, req.body?.id)));
-app.post("/api/notifications/test", authenticate, async (req, res) => res.json(await sendNtfyNotification({ title: 'Test', message: 'Hello', priority: 'high', topic: req.body?.topic || getBaseConfig()?.ntfyTopic || process.env.NTFY_TOPIC || '', dataDir: DATA_DIR })));
-app.post("/api/notifications/test-webhook", authenticate, async (req, res) => {
+app.post("/api/notifications/test", authenticate, requireAdminWhenAuthEnabled, async (req, res) => res.json(await sendNtfyNotification({ title: 'Test', message: 'Hello', priority: 'high', topic: req.body?.topic || getBaseConfig()?.ntfyTopic || process.env.NTFY_TOPIC || '', dataDir: DATA_DIR })));
+app.post("/api/notifications/test-webhook", authenticate, requireAdminWhenAuthEnabled, async (req, res) => {
   const webhookUrl = req.body?.webhookUrl || getBaseConfig()?.webhookUrl || process.env.WEBHOOK_URL;
   if (!webhookUrl) return res.json({ success: false, error: "No webhook URL provided or configured in config.json." });
   const result = await sendWebhookNotification({
@@ -1141,7 +1141,7 @@ app.post("/api/notifications/test-webhook", authenticate, async (req, res) => {
   });
   res.json(result);
 });
-app.post("/api/notifications/test-slack", authenticate, async (req, res) => {
+app.post("/api/notifications/test-slack", authenticate, requireAdminWhenAuthEnabled, async (req, res) => {
   const slackUrl = req.body?.slackWebhookUrl || req.body?.webhookUrl || getBaseConfig()?.slackWebhookUrl || getBaseConfig()?.webhookUrl || process.env.SLACK_WEBHOOK_URL;
   if (!slackUrl) return res.json({ success: false, error: "No Slack webhook URL provided or configured in config.json." });
   const result = await sendWebhookNotification({
@@ -1151,7 +1151,7 @@ app.post("/api/notifications/test-slack", authenticate, async (req, res) => {
   });
   res.json(result);
 });
-app.post("/api/notifications/test-telegram", authenticate, async (req, res) => {
+app.post("/api/notifications/test-telegram", authenticate, requireAdminWhenAuthEnabled, async (req, res) => {
   const botToken = req.body?.botToken || getBaseConfig()?.telegram?.botToken || process.env.TELEGRAM_BOT_TOKEN;
   const chatId = req.body?.chatId || getBaseConfig()?.telegram?.chatId || process.env.TELEGRAM_CHAT_ID;
   if (!botToken || !chatId) return res.json({ success: false, error: "Telegram botToken and chatId are required." });
