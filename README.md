@@ -23,6 +23,16 @@ Features an **AI-Assisted ASO Studio** for zero-cost store autocomplete keyword 
 
 **[▶ Try the Live Interactive Demo](https://zmsp.github.io/AppRankly/#demo)** — no installation required, pre-loaded with sample data.
 
+### Video Walkthrough
+
+<p align="center">
+  <a href="https://youtu.be/EZmjTz64r7I">
+    <img src="https://img.youtube.com/vi/EZmjTz64r7I/maxresdefault.jpg" alt="Watch the AppRankly Demo on YouTube" width="760">
+  </a>
+  <br>
+  <a href="https://youtu.be/EZmjTz64r7I"><strong>▶ Watch the AppRankly Video Demo on YouTube</strong></a>
+</p>
+
 ---
 
 ## 📖 Table of Contents

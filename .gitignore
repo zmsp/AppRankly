@@ -58,3 +58,7 @@ app/data/.resolve_cache/
 
 .projectmem/*
 
+# Brag launch video outputs
+brag-output*/
+
+
