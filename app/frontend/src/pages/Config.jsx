@@ -697,7 +697,7 @@ const CONFIG_DOCS_GROUPS = [
         platform: 'MCP Client',
         required: false,
         summary: 'Add apprankly-aso to ~/.gemini/antigravity/mcp_config.json (or use npx).',
-        description: 'Tools exposed: list_apps, list_keywords, add_keywords, remove_keywords, check_keyword_difficulty, suggest_keywords, check_ranks, get_rank_history, get_competitor_changelog, get_localization_matrix. Omit APPRANKLY_USERNAME for single-password admin auth.',
+        description: 'Tools exposed: list_apps, keywords (list/add/remove/track/prune), research_keywords (difficulty/suggest), ranks (check/history), competitors (add/remove/scan/changelog/gap), store_metadata (lint/matrix/translate). Omit APPRANKLY_USERNAME for single-password admin auth.',
         example: `{\n  "mcpServers": {\n    "apprankly-aso": {\n      "command": "node",\n      "args": ["/Users/YOUR_USER/.apprankly-mcp.js"],\n      "env": {\n        "APPRANKLY_URL": "${typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'}",\n        "APPRANKLY_PASSWORD": "your-admin-password"\n      },\n      "trust": true\n    }\n  }\n}`
       }
     ]

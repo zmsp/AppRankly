@@ -11,7 +11,7 @@ const readline = require('readline');
 
 const SERVER_INFO = {
   name: 'apprankly-aso',
-  version: '1.2.0'
+  version: '1.3.0'
 };
 
 function parseCliArgs(argv = process.argv.slice(2)) {
@@ -156,11 +156,11 @@ const TOOLS = [
   },
   {
     name: 'competitors',
-    description: 'Add/remove competitors, get changelog, or extract keyword gaps (refresh=true re-scans).',
+    description: 'Add/remove competitors, trigger changelog scan, read changelog+cadence, or extract keyword gaps (refresh=true re-scans).',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['add', 'remove', 'changelog', 'gap'] },
+        action: { type: 'string', enum: ['add', 'remove', 'scan', 'changelog', 'gap'] },
         packageName: { type: 'string' },
         platform: { type: 'string' },
         competitorPackage: { type: 'string' },
@@ -169,7 +169,7 @@ const TOOLS = [
         refresh: { type: 'boolean' },
         limit: { type: 'number' }
       },
-      required: ['action', 'packageName']
+      required: ['action']
     }
   },
   {
@@ -217,6 +217,7 @@ const ACTION_TOOL_MAP = {
   competitors: {
     add: 'add_competitor',
     remove: 'remove_competitor',
+    scan: 'check_competitor_changes',
     changelog: 'get_competitor_changelog',
     gap: 'get_competitor_gap'
   },
@@ -317,7 +318,13 @@ async function handleRemoteToolCall(name, args, cfg) {
       return await remoteRequest('GET', `/api/aso/ranks/history?${qs.toString()}`, null, cfg);
     }
 
+    case 'check_competitor_changes':
+      return await remoteRequest('POST', '/api/aso/competitors/check-changes', {
+        packageName: args.packageName || null
+      }, cfg);
+
     case 'get_competitor_changelog': {
+      if (!args.packageName) throw new Error('packageName is required.');
       const qs = new URLSearchParams({ packageName: args.packageName });
       if (args.competitorKey) qs.set('competitorKey', args.competitorKey);
       if (args.limit) qs.set('limit', String(args.limit));
@@ -449,7 +456,7 @@ async function handleLocalToolCall(name, args = {}) {
   const { estimateKeywordDifficulty } = require('./lib/aso/difficulty');
   const { getLocalKeywordSuggestions } = require('./lib/aso/suggestions');
   const { runScheduledRankCheck, getRankHistory } = require('./lib/aso/rankTracker');
-  const { getCompetitorChangelog, summarizeCompetitorCadence } = require('./lib/aso/competitorChangelog');
+  const { checkCompetitorChangelogs, getCompetitorChangelog, summarizeCompetitorCadence } = require('./lib/aso/competitorChangelog');
   const { getLocalizationMatrix } = require('./lib/aso/localizationMatrix');
 
   if (db) migrate();
@@ -576,7 +583,11 @@ async function handleLocalToolCall(name, args = {}) {
         days: args.days || 30
       });
 
+    case 'check_competitor_changes':
+      return await checkCompetitorChangelogs({ packageName: args.packageName || null });
+
     case 'get_competitor_changelog': {
+      if (!args.packageName) throw new Error('packageName is required.');
       const events = getCompetitorChangelog({
         packageName: args.packageName,
         competitorKey: args.competitorKey || null,
@@ -722,7 +733,14 @@ async function handleLocalToolCall(name, args = {}) {
   }
 }
 
+// ASO rows store platform as 'apple' | 'play'; map aliases so agents passing 'google'/'ios' don't split data.
+const PLATFORM_ALIASES = { ios: 'apple', google: 'play', android: 'play' };
+
 async function handleToolCall(name, args = {}, remoteOverrides = {}) {
+  if (typeof args.platform === 'string') {
+    const p = args.platform.trim().toLowerCase();
+    args = { ...args, platform: PLATFORM_ALIASES[p] || p };
+  }
   const resolved = resolveToolName(name, args);
   const remoteCfg = getRemoteConfig(remoteOverrides);
   if (remoteCfg.url) {

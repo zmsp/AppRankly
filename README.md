@@ -393,8 +393,16 @@ Grouped by domain to keep MCP schema token usage low. Legacy tool names remain a
 | `keywords` | `list`, `add`, `remove`, `track`, `prune` | `action`, `packageName` | `platform`, `keywords`, `tracked`, `trackedOnly`, `keywordId`, `term`, `cluster`, `unrankedDays`, `mode`, `dryRun` |
 | `research_keywords` | `difficulty`, `suggest` | `action` | `keyword`, `packageName`, `country`, `lang`, `limit`, `includeAutocomplete` |
 | `ranks` | `check`, `history` | `action` | `packageName`, `countries`, `country`, `keywordId`, `days`, `topN`, `swingThreshold` |
-| `competitors` | `add`, `remove`, `changelog`, `gap` | `action`, `packageName` | `platform`, `competitorPackage`, `competitorKey`, `competitorKeys`, `refresh`, `limit` |
+| `competitors` | `add`, `remove`, `scan`, `changelog`, `gap` | `action` (`packageName` for all except `scan`) | `packageName`, `platform`, `competitorPackage`, `competitorKey`, `competitorKeys`, `refresh` (`true` re-scans live listings in `gap`), `limit` |
 | `store_metadata` | `lint`, `matrix`, `translate` | `action`, `packageName` | `platform`, `title`, `subtitle`, `shortDescription`, `keywords`, `description`, `promoText`, `days`, `targetLocales`, `sourceMetadata`, `provider`, `model` |
+
+#### Auto-Scan Schedule & Manual Triggers
+- **Background schedule**: Periodic scheduler ticks every `refreshIntervalHours` (`STATS_REFRESH_HOURS`, default `1h`) and runs batched ASO scans (`ranks` + competitor changelog diff checks) once per `asoCheckIntervalHours` (`ASO_CHECK_INTERVAL_HOURS`, default `24h`).
+- **On competitor add**: Performs 1 initial baseline store scrape; does not auto-run keyword gap extraction or rank checks.
+- **Trigger manually via MCP**:
+  - `competitors` (`action: "scan"`): Run live changelog diff scan (`packageName` optional; omits = all apps).
+  - `competitors` (`action: "gap"`, `refresh: true`): Re-scrape live competitor listings and extract `missing` / `underIndexed` / `covered` keywords.
+  - `ranks` (`action: "check"`): Run tracked keyword rank scan immediately.
 
 ### Antigravity Configuration (`~/.gemini/antigravity/mcp_config.json`)
 

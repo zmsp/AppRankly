@@ -211,6 +211,9 @@ async function runTests() {
       } else if (req.url === '/api/aso/keywords/add') {
         const parsed = JSON.parse(body || '{}');
         res.end(JSON.stringify({ success: true, keyword: { id: 99, term: parsed.term } }));
+      } else if (req.url === '/api/aso/competitors/check-changes') {
+        const parsed = JSON.parse(body || '{}');
+        res.end(JSON.stringify({ checked: 2, changesLogged: 1, packageName: parsed.packageName, events: [] }));
       } else {
         res.statusCode = 404;
         res.end(JSON.stringify({ error: 'Not found' }));
@@ -227,7 +230,7 @@ async function runTests() {
         method: 'tools/call',
         params: {
           name: 'add_keywords',
-          arguments: { packageName: testPkg, platform: 'play', keywords: ['habit tracker'] }
+          arguments: { packageName: testPkg, platform: 'Google', keywords: ['habit tracker'] }
         }
       },
       { url: `http://127.0.0.1:${port}`, password: 'secret' }
@@ -237,6 +240,21 @@ async function runTests() {
     assert.strictEqual(receivedCalls[0].url, '/api/auth/login');
     assert.strictEqual(receivedCalls[1].url, '/api/aso/keywords/add');
     assert.strictEqual(receivedCalls[1].auth, 'Bearer mock_jwt_123');
+    assert.strictEqual(receivedCalls[1].body.platform, 'play'); // 'Google' alias normalized
+
+    const scanResp = await handleJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 7,
+        method: 'tools/call',
+        params: { name: 'competitors', arguments: { action: 'scan', packageName: testPkg } }
+      },
+      { url: `http://127.0.0.1:${port}`, password: 'secret' }
+    );
+    const scanData = JSON.parse(scanResp.result.content[0].text);
+    assert.strictEqual(scanData.checked, 2);
+    assert.strictEqual(receivedCalls[2].url, '/api/aso/competitors/check-changes');
+    assert.deepStrictEqual(receivedCalls[2].body, { packageName: testPkg });
   } finally {
     mockServer.close();
   }

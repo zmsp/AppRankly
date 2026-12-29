@@ -4,6 +4,25 @@ All notable changes to **AppRankly** are documented in this file.
 
 ---
 
+## [v3.1.0] — Competitor Intelligence & App Linking (2026-12-29)
+
+### Added
+- **Competitor keyword gap analysis:** `POST /api/aso/competitors/gap` and MCP `competitors` (`action: "gap"`, `refresh: true` re-scrapes live listings) return `missing`, `underIndexed`, `covered`, and benchmark data.
+- **Competitor changelog insights:** keyword diffs (`keywordDiff`) and release cadence (`cadence`) in changelog responses; new MCP `competitors` (`action: "scan"`) triggers a live changelog scan (`packageName` optional).
+- **Link App modal:** manually pair Apple/Google apps from app cards and the details header (`POST /api/pairings/link`); `ignore: true` blocks auto-pairing.
+
+### Changed
+- MCP server (v1.3.0) groups tools by domain: `list_apps`, `keywords`, `research_keywords`, `ranks`, `competitors`, `store_metadata`. Legacy tool names still resolve.
+- MCP normalizes platform aliases (`google`/`android` → `play`, `ios` → `apple`) so ASO data is not split across platform names.
+- README, Config, and Glossary docs updated for the new MCP tool surface and auto-scan schedule.
+
+### Fixed
+- Deduplicated alias entries in App Momentum Leaderboard and Combined Installs chart.
+- `StoreASO` `loadAsoOverview` ReferenceError and stale state on app switch.
+- Shared competitor upsert/gap logic between REST routes and MCP.
+
+---
+
 ## [v3.0.0] — The Growth, Screenshot Studio & AI Agent Release (2026-12-08)
 
 **AppRankly 3.0.0** is our biggest release yet — transforming AppRankly from a self-hosted analytics dashboard into a complete **end-to-end App Store & Google Play growth command center** with a built-in Screenshot Studio, zero-dependency MCP server for AI agents, smart anti-spam alerting, and a redesigned portfolio overview.
