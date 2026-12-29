@@ -415,17 +415,21 @@ async function checkAndNotifyStats({ getBaseConfig, DATA_DIR, buildGoogleViewer,
       console.warn('[Scheduler] GitHub polling error:', ghErr.message);
     }
 
-    // Scheduled Google Play keyword rank tracking & competitor changelog checks
+    // Scheduled ASO keyword rank tracking & competitor changelog checks (batched digest)
     let asoRankResult = null;
     let competitorChangelogResult = null;
+    let asoDigestSent = false;
     try {
-      const { runScheduledRankCheck } = require('./aso/rankTracker');
-      const { checkCompetitorChangelogs } = require('./aso/competitorChangelog');
-      const watchCountries = Array.isArray(baseConfig.asoWatchCountries) && baseConfig.asoWatchCountries.length > 0
-        ? baseConfig.asoWatchCountries
-        : ['us'];
-      asoRankResult = await runScheduledRankCheck({ countries: watchCountries, baseConfig });
-      competitorChangelogResult = await checkCompetitorChangelogs();
+      const batchResult = await runBatchedAsoScan({
+        baseConfig,
+        DATA_DIR,
+        lastKnownStats,
+        force: Boolean(options.force)
+      });
+      asoRankResult = batchResult.asoRankResult || (batchResult.skipped ? { skipped: true, reason: batchResult.reason } : null);
+      competitorChangelogResult = batchResult.competitorChangelogResult || null;
+      asoDigestSent = Boolean(batchResult.digestSent);
+      if (asoDigestSent) notificationsSent++;
     } catch (asoErr) {
       console.warn('[Scheduler] ASO rank/changelog check error:', asoErr.message);
     }
@@ -506,33 +510,54 @@ async function checkNegativeReviewAlerts({ pkgId, platform, displayName, baseCon
     const negativeReviews = reviews.filter(r => r && r.rating && r.rating <= maxReviewRating);
     const newlyAlerted = [];
 
+    const newNegativeReviews = [];
     for (const rev of negativeReviews) {
       const revId = String(rev.id || `${pkgId}_${rev.author}_${rev.reviewDate || Date.now()}`);
       const alreadyAlerted = db.prepare('SELECT review_id FROM negative_review_alerts WHERE review_id = ?').get(revId);
-
       if (!alreadyAlerted) {
-        const title = `🚨 Negative Review Alert (${rev.rating}★): ${displayName}`;
+        newNegativeReviews.push({ revId, rev });
+      }
+    }
+
+    if (newNegativeReviews.length > 0) {
+      let title;
+      let message;
+      if (newNegativeReviews.length === 1) {
+        const { rev } = newNegativeReviews[0];
+        title = `🚨 Negative Review Alert (${rev.rating}★): ${displayName}`;
         const bodySnippet = rev.body ? (rev.body.length > 280 ? rev.body.substring(0, 277) + '...' : rev.body) : '';
-        const message = `"${rev.title ? rev.title + ' — ' : ''}${bodySnippet}"\n\nAuthor: ${rev.author || 'Anonymous'} (v${rev.version || 'unknown'})\nStore: ${platform.toUpperCase()}`;
+        message = `"${rev.title ? rev.title + ' — ' : ''}${bodySnippet}"\n\nAuthor: ${rev.author || 'Anonymous'} (v${rev.version || 'unknown'})\nStore: ${platform.toUpperCase()}`;
+      } else {
+        title = `🚨 ${newNegativeReviews.length} Negative Reviews: ${displayName}`;
+        const lines = newNegativeReviews.slice(0, 5).map(({ rev }) => {
+          const snippet = rev.body ? (rev.body.length > 100 ? rev.body.substring(0, 97) + '...' : rev.body) : '';
+          return `• (${rev.rating}★) ${rev.title ? rev.title + ' — ' : ''}${snippet}`;
+        });
+        if (newNegativeReviews.length > 5) {
+          lines.push(`...and ${newNegativeReviews.length - 5} more`);
+        }
+        message = `${lines.join('\n')}\n\nStore: ${platform.toUpperCase()}`;
+      }
 
-        await broadcastAlert({
-          title,
-          message,
-          priority: 'urgent',
-          tags: 'warning,rotating_light',
-          topic: baseConfig.ntfyTopic || process.env.NTFY_TOPIC,
-          webhookUrl: baseConfig.webhookUrl || process.env.WEBHOOK_URL,
-          slackWebhookUrl: baseConfig.slackWebhookUrl || process.env.SLACK_WEBHOOK_URL,
-          telegram: baseConfig.telegram,
-          baseConfig,
-          eventType: 'negativeReviews'
-        }).catch(e => console.error('[ReviewAlert] Broadcast failed:', e.message));
+      await broadcastAlert({
+        title,
+        message,
+        priority: 'urgent',
+        tags: 'warning,rotating_light',
+        topic: baseConfig.ntfyTopic || process.env.NTFY_TOPIC,
+        webhookUrl: baseConfig.webhookUrl || process.env.WEBHOOK_URL,
+        slackWebhookUrl: baseConfig.slackWebhookUrl || process.env.SLACK_WEBHOOK_URL,
+        telegram: baseConfig.telegram,
+        baseConfig,
+        eventType: 'negativeReviews'
+      }).catch(e => console.error('[ReviewAlert] Broadcast failed:', e.message));
 
-        db.prepare(`
-          INSERT INTO negative_review_alerts (review_id, package_name, platform, rating, author, title, body, alerted_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
-        `).run(revId, pkgId, platform, rev.rating, rev.author || 'Anonymous', rev.title || '', rev.body || '');
-
+      const insertStmt = db.prepare(`
+        INSERT INTO negative_review_alerts (review_id, package_name, platform, rating, author, title, body, alerted_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      `);
+      for (const { revId, rev } of newNegativeReviews) {
+        insertStmt.run(revId, pkgId, platform, rev.rating, rev.author || 'Anonymous', rev.title || '', rev.body || '');
         newlyAlerted.push(revId);
       }
     }
@@ -543,11 +568,154 @@ async function checkNegativeReviewAlerts({ pkgId, platform, displayName, baseCon
   }
 }
 
+/**
+ * Formats a single consolidated ASO digest message from rank swings and competitor changelog events.
+ * Returns null if there are no changes to notify.
+ */
+function formatAsoDigest(rankAlerts = [], competitorEvents = [], { maxPerApp = 8, appLabels = {} } = {}) {
+  const ranks = Array.isArray(rankAlerts) ? rankAlerts : [];
+  const compEvents = Array.isArray(competitorEvents) ? competitorEvents : [];
+  const totalChanges = ranks.length + compEvents.length;
+  if (totalChanges === 0) return null;
+
+  const sections = [];
+
+  if (ranks.length > 0) {
+    const byApp = new Map();
+    for (const a of ranks) {
+      const key = a.packageName || 'unknown';
+      if (!byApp.has(key)) byApp.set(key, []);
+      byApp.get(key).push(a);
+    }
+    const rankLines = [`**Keyword Rank Swings (${ranks.length})**`];
+    for (const [pkg, list] of byApp.entries()) {
+      const label = appLabels[pkg] || pkg;
+      const sorted = [...list].sort((x, y) => Math.abs(y.delta || 0) - Math.abs(x.delta || 0));
+      rankLines.push(`*${label}* (${list.length}):`);
+      for (const a of sorted.slice(0, maxPerApp)) {
+        const arrow = a.delta > 0 ? '▲' : '▼';
+        const prevLabel = a.prevRank === null ? 'Unranked' : `#${a.prevRank}`;
+        const newLabel = a.newRank === null ? 'Unranked' : `#${a.newRank}`;
+        const country = String(a.country || 'us').toUpperCase();
+        rankLines.push(`  ${arrow} "${a.term}" (${country}): ${prevLabel} → ${newLabel} (${a.delta > 0 ? '+' : ''}${a.delta})`);
+      }
+      if (sorted.length > maxPerApp) {
+        rankLines.push(`  ...and ${sorted.length - maxPerApp} more`);
+      }
+    }
+    sections.push(rankLines.join('\n'));
+  }
+
+  if (compEvents.length > 0) {
+    const byApp = new Map();
+    for (const e of compEvents) {
+      const key = e.packageName || 'unknown';
+      if (!byApp.has(key)) byApp.set(key, []);
+      byApp.get(key).push(e);
+    }
+    const compLines = [`**Competitor Updates (${compEvents.length})**`];
+    for (const [pkg, list] of byApp.entries()) {
+      const label = appLabels[pkg] || pkg;
+      compLines.push(`*${label}* (${list.length}):`);
+      for (const e of list.slice(0, maxPerApp)) {
+        const compName = e.competitorTitle || e.competitorKey;
+        const field = String(e.field || 'field').replace(/_/g, ' ');
+        compLines.push(`  • ${compName}: ${field} updated`);
+      }
+      if (list.length > maxPerApp) {
+        compLines.push(`  ...and ${list.length - maxPerApp} more`);
+      }
+    }
+    sections.push(compLines.join('\n'));
+  }
+
+  const parts = [];
+  if (ranks.length > 0) parts.push(`${ranks.length} rank swing${ranks.length === 1 ? '' : 's'}`);
+  if (compEvents.length > 0) parts.push(`${compEvents.length} competitor update${compEvents.length === 1 ? '' : 's'}`);
+
+  return {
+    title: `AppRankly ASO Digest (${parts.join(', ')})`,
+    message: sections.join('\n\n'),
+    totalChanges
+  };
+}
+
+/**
+ * Scheduled Google Play / Apple keyword rank tracking & competitor changelog checks.
+ * Sends one consolidated digest notification per scan instead of per-keyword alerts.
+ */
+async function runBatchedAsoScan({ baseConfig = {}, DATA_DIR, lastKnownStats = {}, force = false } = {}) {
+  const intervalHours = Math.max(1, Number(baseConfig.asoCheckIntervalHours || process.env.ASO_CHECK_INTERVAL_HOURS || 24));
+  const intervalMs = intervalHours * 60 * 60 * 1000;
+  const meta = lastKnownStats._meta && typeof lastKnownStats._meta === 'object' ? lastKnownStats._meta : {};
+  const lastScanMs = meta.lastAsoScanAt ? Date.parse(meta.lastAsoScanAt) : 0;
+
+  if (!force && lastScanMs > 0 && (Date.now() - lastScanMs) < intervalMs) {
+    return {
+      skipped: true,
+      reason: `ASO scan interval (${intervalHours}h) not elapsed`,
+      lastAsoScanAt: meta.lastAsoScanAt
+    };
+  }
+
+  const { runScheduledRankCheck } = require('./aso/rankTracker');
+  const { checkCompetitorChangelogs } = require('./aso/competitorChangelog');
+  const watchCountries = Array.isArray(baseConfig.asoWatchCountries) && baseConfig.asoWatchCountries.length > 0
+    ? baseConfig.asoWatchCountries
+    : ['us'];
+
+  const asoRankResult = await runScheduledRankCheck({ countries: watchCountries, baseConfig });
+  const competitorChangelogResult = await checkCompetitorChangelogs();
+
+  const appLabels = {};
+  if (baseConfig.appMetadata && typeof baseConfig.appMetadata === 'object') {
+    for (const [id, info] of Object.entries(baseConfig.appMetadata)) {
+      if (info?.displayName) appLabels[id] = info.displayName;
+    }
+  }
+
+  const digest = formatAsoDigest(asoRankResult?.alerts, competitorChangelogResult?.events, { appLabels });
+  let digestSent = false;
+
+  if (digest) {
+    const res = await broadcastAlert({
+      title: digest.title,
+      message: digest.message,
+      priority: 'normal',
+      tags: 'mag,chart_with_upwards_trend',
+      topic: baseConfig.ntfyTopic || process.env.NTFY_TOPIC,
+      dataDir: DATA_DIR,
+      webhookUrl: baseConfig.webhookUrl || process.env.WEBHOOK_URL,
+      slackWebhookUrl: baseConfig.slackWebhookUrl || process.env.SLACK_WEBHOOK_URL,
+      telegram: baseConfig.telegram,
+      baseConfig,
+      eventType: 'asoDigest'
+    });
+    digestSent = Boolean((!res.ntfyResult?.skipped && res.ntfyResult?.success) || res.webhookResult?.success || res.slackResult?.success || res.telegramResult?.success);
+  }
+
+  const nowIso = new Date().toISOString();
+  lastKnownStats._meta = { ...meta, lastAsoScanAt: nowIso };
+  if (DATA_DIR) saveLastKnownStats(DATA_DIR, lastKnownStats);
+
+  return {
+    skipped: false,
+    lastAsoScanAt: nowIso,
+    intervalHours,
+    asoRankResult,
+    competitorChangelogResult,
+    digestSent,
+    totalChanges: digest ? digest.totalChanges : 0
+  };
+}
+
 module.exports = {
   checkAndNotifyStats,
   startPeriodicScheduler,
   getSchedulerStatus,
   checkNegativeReviewAlerts,
+  formatAsoDigest,
+  runBatchedAsoScan,
   pollGithubRepos: (helpers, options) => {
     const { pollAllConfiguredRepos } = require('./githubTracker');
     const { db } = require('./db');

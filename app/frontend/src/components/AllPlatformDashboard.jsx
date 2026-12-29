@@ -147,7 +147,7 @@ export default function AllPlatformDashboard({
 }) {
   const displayProjects = useMemo(() => {
     if (platform === 'all') {
-      return groupProjectsByPair(projects, pairings?.paired || pairings);
+      return groupProjectsByPair(projects, pairings?.paired || pairings, pairings?.ignored);
     }
     return filteredProjects && filteredProjects.length > 0
       ? filteredProjects

@@ -11,7 +11,7 @@ const readline = require('readline');
 
 const SERVER_INFO = {
   name: 'apprankly-aso',
-  version: '1.1.0'
+  version: '1.2.0'
 };
 
 function parseCliArgs(argv = process.argv.slice(2)) {
@@ -94,130 +94,148 @@ async function remoteRequest(method, apiPath, body = null, cfg = getRemoteConfig
 const TOOLS = [
   {
     name: 'list_apps',
-    description: 'List tracked apps from AppRankly server or local DB.',
+    description: 'List tracked apps.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
-    name: 'list_keywords',
-    description: 'List ASO keywords for a specific app packageName.',
+    name: 'keywords',
+    description: 'Manage keywords (list/add/remove/track/prune).',
     inputSchema: {
       type: 'object',
       properties: {
-        packageName: { type: 'string', description: 'App package name or bundle ID' },
-        platform: { type: 'string', description: 'play, google, or apple (optional)' },
-        trackedOnly: { type: 'boolean', description: 'Return only tracked=1 keywords' }
-      },
-      required: ['packageName']
-    }
-  },
-  {
-    name: 'add_keywords',
-    description: 'Add and track ASO keywords for a specific app.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        packageName: { type: 'string', description: 'App package name or bundle ID' },
-        platform: { type: 'string', description: 'play (default), google, or apple' },
-        keywords: { type: 'array', items: { type: 'string' }, description: 'Keywords to add' },
-        tracked: { type: 'boolean', description: 'Mark as tracked (default true)' },
-        cluster: { type: 'string', description: 'Optional cluster/tag label' }
-      },
-      required: ['packageName', 'keywords']
-    }
-  },
-  {
-    name: 'remove_keywords',
-    description: 'Remove ASO keywords for a specific app.',
-    inputSchema: {
-      type: 'object',
-      properties: {
+        action: { type: 'string', enum: ['list', 'add', 'remove', 'track', 'prune'] },
         packageName: { type: 'string' },
         platform: { type: 'string' },
-        keywords: { type: 'array', items: { type: 'string' } }
+        keywords: { type: 'array', items: { type: 'string' } },
+        tracked: { type: 'boolean' },
+        trackedOnly: { type: 'boolean' },
+        keywordId: { type: 'number' },
+        term: { type: 'string' },
+        cluster: { type: 'string' },
+        unrankedDays: { type: 'number' },
+        mode: { type: 'string', enum: ['untrack', 'delete'] },
+        dryRun: { type: 'boolean' }
       },
-      required: ['packageName', 'keywords']
+      required: ['action', 'packageName']
     }
   },
   {
-    name: 'check_keyword_difficulty',
-    description: 'Estimate Google Play keyword difficulty locally from top search results.',
+    name: 'research_keywords',
+    description: 'Score difficulty or suggest keywords.',
     inputSchema: {
       type: 'object',
       properties: {
+        action: { type: 'string', enum: ['difficulty', 'suggest'] },
         keyword: { type: 'string' },
-        country: { type: 'string', description: '2-letter country code (default us)' },
-        lang: { type: 'string', description: '2-letter language code (default en)' }
-      },
-      required: ['keyword']
-    }
-  },
-  {
-    name: 'suggest_keywords',
-    description: 'Generate local ASO keyword suggestions from app metadata, competitors, and Play autocomplete.',
-    inputSchema: {
-      type: 'object',
-      properties: {
         packageName: { type: 'string' },
         country: { type: 'string' },
         lang: { type: 'string' },
         limit: { type: 'number' },
         includeAutocomplete: { type: 'boolean' }
       },
-      required: ['packageName']
+      required: ['action']
     }
   },
   {
-    name: 'check_ranks',
-    description: 'Run rank check for tracked keywords across countries and record history/swing alerts.',
+    name: 'ranks',
+    description: 'Check ranks or fetch history.',
     inputSchema: {
       type: 'object',
       properties: {
-        countries: { type: 'array', items: { type: 'string' } },
-        topN: { type: 'number' },
-        swingThreshold: { type: 'number' }
-      }
-    }
-  },
-  {
-    name: 'get_rank_history',
-    description: 'Get historical keyword rank series and +/-5 swing alerts for an app.',
-    inputSchema: {
-      type: 'object',
-      properties: {
+        action: { type: 'string', enum: ['check', 'history'] },
         packageName: { type: 'string' },
+        countries: { type: 'array', items: { type: 'string' } },
         country: { type: 'string' },
         keywordId: { type: 'number' },
-        days: { type: 'number' }
+        days: { type: 'number' },
+        topN: { type: 'number' },
+        swingThreshold: { type: 'number' }
       },
-      required: ['packageName']
+      required: ['action']
     }
   },
   {
-    name: 'get_competitor_changelog',
-    description: 'Get competitor metadata/price/version/icon/screenshot changelog timeline.',
+    name: 'competitors',
+    description: 'Add/remove competitors, get changelog, or extract keyword gaps (refresh=true re-scans).',
     inputSchema: {
       type: 'object',
       properties: {
+        action: { type: 'string', enum: ['add', 'remove', 'changelog', 'gap'] },
         packageName: { type: 'string' },
+        platform: { type: 'string' },
+        competitorPackage: { type: 'string' },
         competitorKey: { type: 'string' },
+        competitorKeys: { type: 'array', items: { type: 'string' } },
+        refresh: { type: 'boolean' },
         limit: { type: 'number' }
       },
-      required: ['packageName']
+      required: ['action', 'packageName']
     }
   },
   {
-    name: 'get_localization_matrix',
-    description: 'Rank untranslated Google Play storefronts by organic installs and keyword gaps.',
+    name: 'store_metadata',
+    description: 'Lint/coverage check, localization matrix, or batch translate.',
     inputSchema: {
       type: 'object',
       properties: {
+        action: { type: 'string', enum: ['lint', 'matrix', 'translate'] },
         packageName: { type: 'string' },
-        days: { type: 'number' }
+        platform: { type: 'string' },
+        title: { type: 'string' },
+        subtitle: { type: 'string' },
+        shortDescription: { type: 'string' },
+        keywords: { type: 'string' },
+        description: { type: 'string' },
+        promoText: { type: 'string' },
+        days: { type: 'number' },
+        targetLocales: { type: 'array', items: { type: 'string' } },
+        sourceMetadata: { type: 'object' },
+        provider: { type: 'string' },
+        model: { type: 'string' }
       },
-      required: ['packageName']
+      required: ['action', 'packageName']
     }
   }
 ];
+
+const ACTION_TOOL_MAP = {
+  keywords: {
+    list: 'list_keywords',
+    add: 'add_keywords',
+    remove: 'remove_keywords',
+    track: 'set_keyword_tracked',
+    prune: 'prune_keywords'
+  },
+  research_keywords: {
+    difficulty: 'check_keyword_difficulty',
+    suggest: 'suggest_keywords'
+  },
+  ranks: {
+    check: 'check_ranks',
+    history: 'get_rank_history'
+  },
+  competitors: {
+    add: 'add_competitor',
+    remove: 'remove_competitor',
+    changelog: 'get_competitor_changelog',
+    gap: 'get_competitor_gap'
+  },
+  store_metadata: {
+    lint: 'lint_and_check_coverage',
+    matrix: 'get_localization_matrix',
+    translate: 'translate_storefronts'
+  }
+};
+
+function resolveToolName(name, args = {}) {
+  const group = ACTION_TOOL_MAP[name];
+  if (!group) return name;
+  const resolved = group[args.action];
+  if (!resolved) {
+    throw new Error(`Invalid action "${args.action}" for ${name}. Expected: ${Object.keys(group).join(', ')}`);
+  }
+  return resolved;
+}
 
 async function handleRemoteToolCall(name, args, cfg) {
   switch (name) {
@@ -306,15 +324,123 @@ async function handleRemoteToolCall(name, args, cfg) {
       return await remoteRequest('GET', `/api/aso/competitors/changelog?${qs.toString()}`, null, cfg);
     }
 
+    case 'get_competitor_gap':
+      return await remoteRequest('POST', '/api/aso/competitors/gap', {
+        packageName: args.packageName,
+        platform: args.platform || 'play',
+        competitorKeys: Array.isArray(args.competitorKeys) ? args.competitorKeys : [],
+        refresh: Boolean(args.refresh),
+        limit: args.limit || 60
+      }, cfg);
+
     case 'get_localization_matrix': {
       const qs = new URLSearchParams({ packageName: args.packageName });
       if (args.days) qs.set('days', String(args.days));
       return await remoteRequest('GET', `/api/aso/localization/matrix?${qs.toString()}`, null, cfg);
     }
 
+    case 'set_keyword_tracked': {
+      const { packageName, platform = 'play', tracked } = args;
+      let keywordId = args.keywordId;
+      if (!keywordId && args.term) {
+        const overview = await remoteRequest('POST', '/api/aso/overview', { packageName, platform }, cfg);
+        const target = String(args.term).trim().toLowerCase();
+        const match = (overview.keywords || []).find(k => String(k.normalized || k.term || '').toLowerCase() === target);
+        if (!match) throw new Error(`Keyword not found: ${args.term}`);
+        keywordId = match.id;
+      }
+      if (!keywordId) throw new Error('keywordId or term is required.');
+      return await remoteRequest('POST', '/api/aso/keywords/track', {
+        packageName,
+        platform,
+        keywordId,
+        tracked: Boolean(tracked)
+      }, cfg);
+    }
+
+    case 'prune_keywords': {
+      const { packageName, platform = 'play', unrankedDays = 30, mode = 'untrack', dryRun = true } = args;
+      const [overview, history] = await Promise.all([
+        remoteRequest('POST', '/api/aso/overview', { packageName, platform }, cfg),
+        remoteRequest('GET', `/api/aso/ranks/history?${new URLSearchParams({ packageName, days: String(unrankedDays) })}`, null, cfg)
+      ]);
+      const tracked = (overview.keywords || []).filter(k => Boolean(k.tracked));
+      const series = Array.isArray(history.series) ? history.series : [];
+      const candidates = selectPruneCandidates(tracked, series);
+      const applied = [];
+      if (!dryRun) {
+        for (const kw of candidates) {
+          if (mode === 'delete') {
+            await remoteRequest('DELETE', `/api/aso/keywords/${kw.id}`, null, cfg);
+          } else {
+            await remoteRequest('POST', '/api/aso/keywords/track', { packageName, platform, keywordId: kw.id, tracked: false }, cfg);
+          }
+          applied.push(kw.term);
+        }
+      }
+      return { packageName, platform, mode, unrankedDays, dryRun, candidates, appliedCount: applied.length };
+    }
+
+    case 'add_competitor':
+      return await remoteRequest('POST', '/api/aso/competitors/add', {
+        packageName: args.packageName,
+        platform: args.platform || 'play',
+        competitorPackage: args.competitorPackage
+      }, cfg);
+
+    case 'remove_competitor': {
+      const qs = new URLSearchParams({ packageName: args.packageName, platform: args.platform || 'play' });
+      return await remoteRequest('DELETE', `/api/aso/competitors/${encodeURIComponent(args.competitorKey)}?${qs.toString()}`, null, cfg);
+    }
+
+    case 'lint_and_check_coverage': {
+      const platform = args.platform || 'play';
+      const metadata = {
+        title: args.title || '',
+        subtitle: args.subtitle || '',
+        shortDescription: args.shortDescription || '',
+        keywords: args.keywords || '',
+        description: args.description || '',
+        promoText: args.promoText || ''
+      };
+      const [lint, coverage] = await Promise.all([
+        remoteRequest('POST', '/api/aso/lint-metadata', { platform, ...metadata }, cfg),
+        remoteRequest('POST', '/api/aso/coverage', { packageName: args.packageName, platform, metadata }, cfg)
+      ]);
+      return { packageName: args.packageName, platform, lint, coverage };
+    }
+
+    case 'translate_storefronts':
+      return await remoteRequest('POST', '/api/aso/localization/translate', {
+        packageName: args.packageName,
+        targetLocales: args.targetLocales,
+        ...(args.sourceMetadata ? { sourceMetadata: args.sourceMetadata } : {}),
+        ...(args.provider ? { provider: args.provider } : {}),
+        ...(args.model ? { model: args.model } : {})
+      }, cfg);
+
     default:
       throw new Error(`Unknown tool: ${name}`);
   }
+}
+
+function selectPruneCandidates(trackedKeywords, rankSeries) {
+  const checkedByKw = new Map();
+  for (const s of rankSeries) {
+    const id = s.keywordId;
+    const prev = checkedByKw.get(id) || { checks: 0, ranked: false };
+    for (const pt of (s.points || [])) {
+      prev.checks += 1;
+      if (pt.rank !== null && pt.rank !== undefined) prev.ranked = true;
+    }
+    checkedByKw.set(id, prev);
+  }
+  return trackedKeywords
+    .filter(k => {
+      const info = checkedByKw.get(k.id);
+      return info && info.checks > 0 && !info.ranked;
+    })
+    .map(k => ({ id: k.id, term: k.term, checks: checkedByKw.get(k.id).checks }));
 }
 
 async function handleLocalToolCall(name, args = {}) {
@@ -460,6 +586,98 @@ async function handleLocalToolCall(name, args = {}) {
         })
       };
 
+    case 'get_competitor_gap': {
+      if (!db) throw new Error('SQLite database unavailable.');
+      const { packageName, platform = 'play', competitorKeys = [], refresh = false, limit = 60 } = args;
+      if (!packageName) throw new Error('packageName is required.');
+      const { analyzeCompetitorGap } = require('./lib/aso/competitorGap');
+      const scraper = require('./lib/aso/scraper');
+      const isApple = platform === 'apple' || platform === 'ios';
+      const store = isApple ? 'apple' : 'play';
+
+      let ownListing = null;
+      if (refresh) {
+        try {
+          ownListing = isApple
+            ? await scraper.getAppleLookup(packageName, { force: true })
+            : await scraper.getPlayListing(packageName, { force: true });
+        } catch (_) {}
+      }
+      if (!ownListing) {
+        ownListing = db.prepare(`
+          SELECT title, short_desc, subtitle, description, screenshots_json
+          FROM aso_listing_snapshot
+          WHERE package_name = ? AND platform = ?
+          ORDER BY fetched_at DESC LIMIT 1
+        `).get(packageName, platform) || {};
+      }
+
+      const trackedKeywords = db.prepare(
+        'SELECT term FROM aso_keyword WHERE package_name = ? AND platform = ? AND tracked = 1'
+      ).all(packageName, platform);
+
+      const keys = Array.isArray(competitorKeys) ? competitorKeys.map(k => String(k).trim()).filter(Boolean) : [];
+      const rows = keys.length > 0
+        ? db.prepare(`
+            SELECT * FROM aso_competitor
+            WHERE package_name = ? AND platform = ? AND competitor_key IN (${keys.map(() => '?').join(',')})
+          `).all(packageName, platform, ...keys)
+        : db.prepare(`
+            SELECT * FROM aso_competitor
+            WHERE package_name = ? AND platform = ?
+          `).all(packageName, platform);
+
+      if (rows.length === 0) {
+        return { success: true, competitorCount: 0, benchmarks: null, missing: [], underIndexed: [], covered: [] };
+      }
+
+      const updateCompStmt = db.prepare(`
+        UPDATE aso_competitor
+        SET title = ?, short_desc = ?, description = ?, rating = ?, installs_text = ?,
+            icon_url = ?, version = ?, price = ?, screenshots_json = ?, fetched_at = datetime('now')
+        WHERE package_name = ? AND platform = ? AND store = ? AND competitor_key = ?
+      `);
+
+      const competitors = [];
+      for (const row of rows) {
+        let comp = { ...row };
+        const needsFetch = Boolean(refresh) || !row.description || !String(row.description).trim();
+        if (needsFetch) {
+          try {
+            const fetched = (row.store === 'apple' || isApple)
+              ? await scraper.getAppleLookup(row.competitor_key, { force: Boolean(refresh) })
+              : await scraper.getPlayListing(row.competitor_key, { force: Boolean(refresh) });
+            if (fetched && (fetched.title || fetched.description)) {
+              const screenshotsJson = Array.isArray(fetched.screenshots) ? JSON.stringify(fetched.screenshots) : (row.screenshots_json || '[]');
+              comp = {
+                ...row,
+                title: fetched.title || row.title || '',
+                short_desc: fetched.summary || fetched.subtitle || row.short_desc || '',
+                description: fetched.description || row.description || '',
+                releaseNotes: fetched.releaseNotes || fetched.recentChanges || '',
+                rating: fetched.score ?? row.rating ?? 0,
+                installs_text: fetched.installs || row.installs_text || '',
+                icon_url: fetched.iconUrl || fetched.icon || row.icon_url || '',
+                version: fetched.version || row.version || '',
+                price: fetched.priceText || row.price || '',
+                screenshots: fetched.screenshots || [],
+                screenshots_json: screenshotsJson
+              };
+              updateCompStmt.run(
+                comp.title, comp.short_desc, comp.description, comp.rating, comp.installs_text,
+                comp.icon_url, comp.version, comp.price, screenshotsJson,
+                packageName, platform, row.store || store, row.competitor_key
+              );
+            }
+          } catch (_) {}
+        }
+        competitors.push(comp);
+      }
+
+      const result = analyzeCompetitorGap({ ownListing, trackedKeywords, competitors, limit });
+      return { success: true, ...result };
+    }
+
     case 'get_localization_matrix':
       return {
         packageName: args.packageName,
@@ -469,17 +687,137 @@ async function handleLocalToolCall(name, args = {}) {
         })
       };
 
+    case 'set_keyword_tracked': {
+      if (!db) throw new Error('SQLite database unavailable.');
+      const { packageName, platform = 'play', tracked } = args;
+      if (!packageName) throw new Error('packageName is required.');
+      let keywordId = args.keywordId;
+      if (!keywordId && args.term) {
+        const row = db.prepare(
+          'SELECT id FROM aso_keyword WHERE package_name = ? AND platform = ? AND normalized = ?'
+        ).get(packageName, platform, String(args.term).trim().toLowerCase());
+        if (!row) throw new Error(`Keyword not found: ${args.term}`);
+        keywordId = row.id;
+      }
+      if (!keywordId) throw new Error('keywordId or term is required.');
+      db.prepare(
+        'UPDATE aso_keyword SET tracked = ? WHERE id = ? AND package_name = ? AND platform = ?'
+      ).run(tracked ? 1 : 0, keywordId, packageName, platform);
+      return { success: true, keywordId, tracked: Boolean(tracked) };
+    }
+
+    case 'prune_keywords': {
+      if (!db) throw new Error('SQLite database unavailable.');
+      const { packageName, platform = 'play', unrankedDays = 30, mode = 'untrack', dryRun = true } = args;
+      if (!packageName) throw new Error('packageName is required.');
+      const tracked = db.prepare(
+        'SELECT id, term FROM aso_keyword WHERE package_name = ? AND platform = ? AND tracked = 1'
+      ).all(packageName, platform);
+      const hist = getRankHistory({ packageName, days: unrankedDays });
+      const candidates = selectPruneCandidates(tracked, Array.isArray(hist.series) ? hist.series : []);
+      if (!dryRun && candidates.length > 0) {
+        const stmt = mode === 'delete'
+          ? db.prepare('DELETE FROM aso_keyword WHERE id = ?')
+          : db.prepare('UPDATE aso_keyword SET tracked = 0 WHERE id = ?');
+        for (const kw of candidates) stmt.run(kw.id);
+      }
+      return {
+        packageName,
+        platform,
+        mode,
+        unrankedDays,
+        dryRun,
+        candidates,
+        appliedCount: dryRun ? 0 : candidates.length
+      };
+    }
+
+    case 'add_competitor': {
+      if (!db) throw new Error('SQLite database unavailable.');
+      const { packageName, platform = 'play', competitorPackage } = args;
+      if (!packageName || !competitorPackage) throw new Error('packageName and competitorPackage are required.');
+      const scraper = require('./lib/aso/scraper');
+      const isApple = platform === 'apple' || platform === 'ios';
+      const compData = isApple
+        ? await scraper.getAppleLookup(competitorPackage)
+        : await scraper.getPlayListing(competitorPackage);
+      const store = isApple ? 'apple' : 'play';
+      const compKey = compData?.appId || compData?.bundleId || competitorPackage;
+      const title = compData?.title || compData?.trackName || competitorPackage;
+      const shortDesc = compData?.summary || compData?.subtitle || '';
+      const rating = compData?.score || 0;
+      const installsText = compData?.installs || '';
+      const developer = compData?.developer || '';
+      const category = compData?.category || '';
+      const iconUrl = compData?.icon || '';
+      db.prepare(`
+        INSERT INTO aso_competitor (
+          package_name, platform, store, competitor_key, title, short_desc, rating, installs_text, developer, category, icon_url, pinned, fetched_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now'))
+        ON CONFLICT(package_name, platform, store, competitor_key) DO UPDATE SET
+          title = excluded.title, short_desc = excluded.short_desc, rating = excluded.rating,
+          installs_text = excluded.installs_text, developer = excluded.developer,
+          icon_url = excluded.icon_url, pinned = 1, fetched_at = datetime('now')
+      `).run(packageName, platform, store, compKey, title, shortDesc, rating, installsText, developer, category, iconUrl);
+      return { success: true, competitor: { package_name: packageName, platform, store, competitor_key: compKey, title, short_desc: shortDesc, rating, installs_text: installsText, pinned: 1 } };
+    }
+
+    case 'remove_competitor': {
+      if (!db) throw new Error('SQLite database unavailable.');
+      const { packageName, platform = 'play', competitorKey } = args;
+      if (!packageName || !competitorKey) throw new Error('packageName and competitorKey are required.');
+      const info = db.prepare(
+        'DELETE FROM aso_competitor WHERE package_name = ? AND platform = ? AND competitor_key = ?'
+      ).run(packageName, platform, competitorKey);
+      return { success: true, competitorKey, removed: info.changes };
+    }
+
+    case 'lint_and_check_coverage': {
+      const { lintMetadata } = require('./lib/aso/metadataLinter');
+      const { simulateCoverage } = require('./lib/aso/coverage');
+      const platform = args.platform || 'play';
+      const metadata = {
+        title: args.title || '',
+        subtitle: args.subtitle || '',
+        shortDescription: args.shortDescription || '',
+        keywords: args.keywords || '',
+        description: args.description || '',
+        promoText: args.promoText || ''
+      };
+      const trackedKeywords = db
+        ? db.prepare('SELECT term FROM aso_keyword WHERE package_name = ? AND platform = ? AND tracked = 1').all(args.packageName, platform).map(k => k.term)
+        : [];
+      return {
+        packageName: args.packageName,
+        platform,
+        lint: lintMetadata({ platform, ...metadata }),
+        coverage: simulateCoverage(trackedKeywords, metadata, platform)
+      };
+    }
+
+    case 'translate_storefronts': {
+      const { batchTranslateListing } = require('./lib/aso/localizationMatrix');
+      return await batchTranslateListing({
+        packageName: args.packageName,
+        targetLocales: args.targetLocales,
+        sourceMetadata: args.sourceMetadata || null,
+        provider: args.provider,
+        customModel: args.model
+      });
+    }
+
     default:
       throw new Error(`Unknown tool: ${name}`);
   }
 }
 
 async function handleToolCall(name, args = {}, remoteOverrides = {}) {
+  const resolved = resolveToolName(name, args);
   const remoteCfg = getRemoteConfig(remoteOverrides);
   if (remoteCfg.url) {
-    return handleRemoteToolCall(name, args, remoteCfg);
+    return handleRemoteToolCall(resolved, args, remoteCfg);
   }
-  return handleLocalToolCall(name, args);
+  return handleLocalToolCall(resolved, args);
 }
 
 async function handleJsonRpc(msg, remoteOverrides = {}) {
@@ -519,7 +857,7 @@ async function handleJsonRpc(msg, remoteOverrides = {}) {
         jsonrpc: '2.0',
         id,
         result: {
-          content: [{ type: 'text', text: JSON.stringify(data, null, 2) }]
+          content: [{ type: 'text', text: JSON.stringify(data) }]
         }
       };
     }

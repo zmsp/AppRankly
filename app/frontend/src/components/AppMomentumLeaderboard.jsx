@@ -10,13 +10,20 @@ export default function AppMomentumLeaderboard({ appTrends = {}, projects = [], 
   const rows = useMemo(() => {
     if (!appTrends || Object.keys(appTrends).length === 0) return [];
 
-    const seen = new Set();
+    const seenNames = new Set();
+    const seenPackages = new Set();
+    const seenSeries = new Set();
     const list = [];
 
     const keys = Object.keys(appTrends).sort((a, b) => {
       const aPref = a.startsWith('google:') || a.startsWith('apple:');
       const bPref = b.startsWith('google:') || b.startsWith('apple:');
-      return aPref === bPref ? 0 : (aPref ? -1 : 1);
+      if (aPref !== bPref) return aPref ? -1 : 1;
+      const aClean = a.replace(/^(google|apple):/, '');
+      const bClean = b.replace(/^(google|apple):/, '');
+      const aIsPkg = /^[a-z0-9_-]+(\.[a-z0-9_-]+){2,}$/i.test(aClean);
+      const bIsPkg = /^[a-z0-9_-]+(\.[a-z0-9_-]+){2,}$/i.test(bClean);
+      return aIsPkg === bIsPkg ? 0 : (aIsPkg ? -1 : 1);
     });
 
     for (const key of keys) {
@@ -36,12 +43,26 @@ export default function AppMomentumLeaderboard({ appTrends = {}, projects = [], 
         );
       });
 
-      const displayName = entry?.displayName || matched?.name || clean;
-      const dedupeKey = `${plat}:${displayName.toLowerCase()}`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
+      const canonicalPkg = (matched?.packageName || matched?.bundleId || entry?.packageName || '').toLowerCase().trim();
+      if (canonicalPkg) {
+        const pkgKey = `${plat}:${canonicalPkg}`;
+        if (seenPackages.has(pkgKey)) continue;
+        seenPackages.add(pkgKey);
+      }
+
+      const displayName = entry?.displayName || entry?.name || matched?.name || clean;
+      const nameKey = `${plat}:${displayName.toLowerCase()}`;
+      if (seenNames.has(nameKey)) continue;
 
       const total = trends.reduce((s, d) => s + (d.dailyUserInstalls ?? d.dailyInstalls ?? 0), 0);
+      if (total > 0) {
+        const seriesSig = `${plat}:${trends.map((t) => `${t.date}=${t.dailyUserInstalls ?? t.dailyInstalls ?? 0}`).join('|')}`;
+        if (seenSeries.has(seriesSig)) continue;
+        seenSeries.add(seriesSig);
+      }
+
+      seenNames.add(nameKey);
+
       const last7 = trends.slice(-7).reduce((s, d) => s + (d.dailyUserInstalls ?? d.dailyInstalls ?? 0), 0);
       const prev7 = trends.slice(-14, -7).reduce((s, d) => s + (d.dailyUserInstalls ?? d.dailyInstalls ?? 0), 0);
       const wowPct = prev7 > 0 ? ((last7 - prev7) / prev7) * 100 : (last7 > 0 ? 100 : 0);

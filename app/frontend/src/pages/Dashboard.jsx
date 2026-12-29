@@ -27,6 +27,7 @@ import SkeletonDashboard from '../components/SkeletonDashboard';
 import { findProject, getProjectUrlSegment, groupProjectsByPair } from '../lib/projectUtils';
 import { formatNumber } from '../lib/format';
 import AppIcon from '../components/AppIcon';
+import LinkAppModal from '../components/LinkAppModal';
 import {
   Users,
   Download,
@@ -48,7 +49,8 @@ import {
   Tag,
   FileText,
   ArrowRight,
-  Sparkles
+  Sparkles,
+  Link2
 } from 'lucide-react';
 
 const FEATURE_CARDS = [
@@ -146,13 +148,15 @@ export default function Dashboard({
   refreshData,
   switchToDemoMode,
   viewMode,
-  pairings
+  pairings,
+  setPairings
 }) {
   const location = useLocation();
   const isDetailsView = viewMode === 'details' || location.pathname.startsWith('/details');
 
   const [isLogarithmic, setIsLogarithmic] = useState(false);
   const [selectedDrilldownPoint, setSelectedDrilldownPoint] = useState(null);
+  const [showLinkModal, setShowLinkModal] = useState(false);
 
   // Auto-select first project if visiting Details page while 'all' is selected
   useEffect(() => {
@@ -248,7 +252,7 @@ export default function Dashboard({
 
   const overviewGridProjects = useMemo(() => (
     platform === 'all'
-      ? groupProjectsByPair(projects, pairings?.paired || pairings)
+      ? groupProjectsByPair(projects, pairings?.paired || pairings, pairings?.ignored)
       : filteredProjects
   ), [platform, projects, filteredProjects, pairings]);
 
@@ -536,9 +540,15 @@ export default function Dashboard({
         {/* 5. Portfolio Performance Grid (Per-App Sparklines) */}
         <PortfolioSmallMultiples
           projects={overviewGridProjects}
+          allProjects={projects}
           rawAppCount={filteredProjects.length}
           appTrends={stats?.appTrends || {}}
           onSelectProject={setSelectedProjectIndex}
+          pairings={pairings}
+          authToken={authToken}
+          isStaticMode={isStaticMode}
+          isDemoMode={isDemoMode}
+          onPairingsUpdated={setPairings}
         />
 
         {/* 6. Combined Portfolio Installs & Dimension Analysis */}
@@ -721,7 +731,17 @@ export default function Dashboard({
           </div>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          {activeProject && setPairings && (
+            <button
+              type="button"
+              onClick={() => setShowLinkModal(true)}
+              className="text-xs font-semibold px-3 py-2 rounded-xl bg-accent-blue/10 hover:bg-accent-blue/20 text-accent-blue border border-accent-blue/30 transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              <Link2 size={14} />
+              <span>{activeProject.platform === 'apple' ? 'Link Android' : 'Link iOS'}</span>
+            </button>
+          )}
           <button
             onClick={() => (setPlatformAndProject ? setPlatformAndProject('all', 'all') : setSelectedProjectIndex('all'))}
             className="text-xs font-semibold px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 transition-all flex items-center gap-1.5 cursor-pointer"
@@ -731,6 +751,19 @@ export default function Dashboard({
           </button>
         </div>
       </div>
+
+      {showLinkModal && activeProject && (
+        <LinkAppModal
+          app={activeProject}
+          projects={projects}
+          pairings={pairings}
+          authToken={authToken}
+          isStaticMode={isStaticMode}
+          isDemoMode={isDemoMode}
+          onClose={() => setShowLinkModal(false)}
+          onSaved={setPairings}
+        />
+      )}
 
       {error && (
         <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-4 flex items-center justify-between text-xs text-rose-300">

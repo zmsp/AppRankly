@@ -305,6 +305,14 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
   const [newCompetitorInput, setNewCompetitorInput] = useState('');
   const [addingCompetitor, setAddingCompetitor] = useState(false);
 
+  // Competitor ASO Gap Extraction State
+  const [selectedCompetitorKeys, setSelectedCompetitorKeys] = useState([]);
+  const [gapResult, setGapResult] = useState(null);
+  const [gapLoading, setGapLoading] = useState(false);
+  const [gapBucket, setGapBucket] = useState('missing'); // 'missing' | 'underIndexed' | 'covered'
+  const [selectedGapTerms, setSelectedGapTerms] = useState([]);
+  const [trackingGapTerms, setTrackingGapTerms] = useState(false);
+
   // Negative Review Alert Scan State (v1.6.0)
   const [reviewScanLoading, setReviewScanLoading] = useState(false);
   const [reviewScanResult, setReviewScanResult] = useState(null);
@@ -1032,9 +1040,80 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
       const res = await apiFetch(`/api/aso/competitors/${encodeURIComponent(competitorKey)}?packageName=${encodeURIComponent(packageName)}&platform=${effectivePlatform}`, { method: 'DELETE' }, authToken);
       if (res.ok) {
         setAsoData(prev => ({ ...prev, competitors: (prev?.competitors || []).filter(c => c.competitor_key !== competitorKey) }));
+        setSelectedCompetitorKeys(prev => prev.filter(k => k !== competitorKey));
       }
     } catch (err) {
       console.warn('Delete competitor error:', err.message);
+    }
+  };
+
+  const toggleCompetitorSelection = (key) => {
+    if (!key) return;
+    setSelectedCompetitorKeys(prev => prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]);
+  };
+
+  const handleExtractCompetitorGap = async (refresh = false) => {
+    if (!packageName || isDemoMode) return;
+    setGapLoading(true);
+    setSelectedGapTerms([]);
+    try {
+      const res = await apiFetch('/api/aso/competitors/gap', {
+        method: 'POST',
+        body: JSON.stringify({
+          packageName,
+          platform: effectivePlatform,
+          competitorKeys: selectedCompetitorKeys,
+          refresh
+        })
+      }, authToken);
+      if (res.ok) {
+        const data = await res.json();
+        setGapResult(data);
+        setGapBucket('missing');
+      }
+    } catch (err) {
+      console.warn('Competitor gap extraction error:', err.message);
+    } finally {
+      setGapLoading(false);
+    }
+  };
+
+  const toggleGapTerm = (term) => {
+    setSelectedGapTerms(prev => prev.includes(term) ? prev.filter(t => t !== term) : [...prev, term]);
+  };
+
+  const handleTrackSelectedGapTerms = async () => {
+    if (!packageName || selectedGapTerms.length === 0 || isDemoMode) return;
+    setTrackingGapTerms(true);
+    try {
+      const res = await apiFetch('/api/aso/keywords/add-batch', {
+        method: 'POST',
+        body: JSON.stringify({
+          packageName,
+          platform: effectivePlatform,
+          terms: selectedGapTerms,
+          source: 'competitor_gap'
+        })
+      }, authToken);
+      if (res.ok) {
+        const trackedNow = new Set(selectedGapTerms.map(t => t.toLowerCase()));
+        setGapResult(prev => {
+          if (!prev) return prev;
+          const mark = (arr) => (arr || []).map(item => trackedNow.has(item.term.toLowerCase()) ? { ...item, isTracked: true } : item);
+          return {
+            ...prev,
+            missing: mark(prev.missing),
+            underIndexed: mark(prev.underIndexed),
+            covered: mark(prev.covered)
+          };
+        });
+        setSelectedGapTerms([]);
+        loadAsoOverview();
+      }
+    } catch (err) {
+      console.warn('Track gap terms error:', err.message);
+    } finally {
+      setTrackingGapTerms(false);
     }
   };
 
@@ -2125,43 +2204,214 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
                 </form>
 
                 <button
+                  onClick={() => handleExtractCompetitorGap(false)}
+                  disabled={gapLoading || !(asoData?.competitors || []).length}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-lg"
+                >
+                  {gapLoading ? <RefreshCw size={12} className="animate-spin" /> : <Target size={12} />}
+                  {gapLoading ? 'Extracting...' : `Extract Gaps (${selectedCompetitorKeys.length || 'All'})`}
+                </button>
+
+                <button
                   onClick={handleRunCompetitorAnalysis}
                   disabled={compLoading}
                   className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-purple-300 border border-purple-500/30 rounded-xl text-xs font-bold transition-all shadow-lg"
                 >
                   {compLoading ? <RefreshCw size={12} className="animate-spin" /> : <Sparkles size={12} />}
-                  {compLoading ? 'Analyzing...' : 'Run Gap Analysis'}
+                  {compLoading ? 'Analyzing...' : 'AI Analysis'}
                 </button>
               </div>
             </div>
 
             {/* Competitor Benchmarks Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {(asoData?.competitors || []).map((comp, idx) => (
-                <div key={idx} className="bg-slate-900/60 p-4 rounded-2xl border border-white/10 space-y-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 truncate">
-                      <img src={comp.icon || comp.icon_url || 'https://via.placeholder.com/48'} alt={comp.title} className="w-9 h-9 rounded-xl object-cover border border-white/10 shrink-0" />
-                      <div className="truncate">
-                        <h4 className="text-xs font-bold text-white truncate">{comp.title}</h4>
-                        <p className="text-[10px] text-slate-400 truncate">{comp.competitor_key || comp.developer}</p>
+            <div className="space-y-2">
+              {(asoData?.competitors || []).length > 0 && (
+                <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Select competitors to compare ASO metadata & extract missing keywords:</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allKeys = (asoData?.competitors || []).map(c => c.competitor_key || c.appId || c.packageName).filter(Boolean);
+                      setSelectedCompetitorKeys(prev => prev.length === allKeys.length ? [] : allKeys);
+                    }}
+                    className="text-indigo-300 hover:text-indigo-200 font-semibold"
+                  >
+                    {selectedCompetitorKeys.length === (asoData?.competitors || []).length ? 'Clear selection' : 'Select all'}
+                  </button>
+                </div>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {(asoData?.competitors || []).map((comp, idx) => {
+                  const compKey = comp.competitor_key || comp.appId || comp.packageName || comp.title;
+                  const isSelected = selectedCompetitorKeys.includes(compKey);
+                  return (
+                    <div
+                      key={idx}
+                      onClick={() => toggleCompetitorSelection(compKey)}
+                      className={clsx(
+                        'bg-slate-900/60 p-4 rounded-2xl border space-y-2 cursor-pointer transition-all',
+                        isSelected ? 'border-indigo-500/70 bg-indigo-950/20' : 'border-white/10 hover:border-white/20'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 truncate">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => {}}
+                            onClick={(e) => { e.stopPropagation(); toggleCompetitorSelection(compKey); }}
+                            className="rounded border-white/20 bg-slate-800 text-indigo-500 focus:ring-indigo-500 shrink-0"
+                          />
+                          <img src={comp.icon || comp.icon_url || 'https://via.placeholder.com/48'} alt={comp.title} className="w-9 h-9 rounded-xl object-cover border border-white/10 shrink-0" />
+                          <div className="truncate">
+                            <h4 className="text-xs font-bold text-white truncate">{comp.title}</h4>
+                            <p className="text-[10px] text-slate-400 truncate">{comp.competitor_key || comp.developer}</p>
+                          </div>
+                        </div>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handleDeleteCompetitor(compKey); }}
+                          title="Remove tracked competitor"
+                          className="text-slate-500 hover:text-rose-400 p-1 rounded-lg transition-colors shrink-0"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-slate-300 pt-1 border-t border-white/5">
+                        <span>Rating: <strong className="text-amber-400">{comp.score ?? comp.rating ?? '—'}★</strong></span>
+                        <span>Installs: <strong className="text-emerald-400">{comp.installs || comp.installs_text || '—'}</strong></span>
                       </div>
                     </div>
-                    <button
-                      onClick={() => handleDeleteCompetitor(comp.competitor_key || comp.packageName || comp.title)}
-                      title="Remove tracked competitor"
-                      className="text-slate-500 hover:text-rose-400 p-1 rounded-lg transition-colors shrink-0"
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Deterministic Extracted Gap Results */}
+            {gapResult && gapResult.competitorCount > 0 && (
+              <div className="bg-slate-900/50 border border-indigo-500/20 rounded-2xl p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-white">Extracted Competitor ASO Gaps ({gapResult.competitorCount} compared)</h3>
+                    <p className="text-[11px] text-slate-400">Weighted from Title (3x), Subtitle/Short Desc (2x), Description (1x) with multi-competitor consensus.</p>
                   </div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-300 pt-1 border-t border-white/5">
-                    <span>Rating: <strong className="text-amber-400">{comp.score}★</strong></span>
-                    <span>Installs: <strong className="text-emerald-400">{comp.installs || '50K+'}</strong></span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleExtractCompetitorGap(true)}
+                      disabled={gapLoading}
+                      className="px-2.5 py-1.5 bg-white/5 hover:bg-white/10 text-slate-300 rounded-xl text-[11px] font-semibold"
+                    >
+                      Refresh Listings
+                    </button>
+                    {selectedGapTerms.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleTrackSelectedGapTerms}
+                        disabled={trackingGapTerms}
+                        className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-[11px] font-bold"
+                      >
+                        {trackingGapTerms ? <RefreshCw size={11} className="animate-spin" /> : <Plus size={11} />}
+                        Track {selectedGapTerms.length} Selected
+                      </button>
+                    )}
                   </div>
                 </div>
-              ))}
-            </div>
+
+                {/* Metadata Benchmarks */}
+                {gapResult.benchmarks?.competitorAvg && (
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+                    {[
+                      { label: 'Title Chars', own: gapResult.benchmarks.own.titleLength, avg: gapResult.benchmarks.competitorAvg.titleLength },
+                      { label: 'Short/Sub Chars', own: gapResult.benchmarks.own.shortDescLength, avg: gapResult.benchmarks.competitorAvg.shortDescLength },
+                      { label: 'Desc Chars', own: gapResult.benchmarks.own.descriptionLength, avg: gapResult.benchmarks.competitorAvg.descriptionLength },
+                      { label: 'Screenshots', own: gapResult.benchmarks.own.screenshotsCount, avg: gapResult.benchmarks.competitorAvg.screenshotsCount },
+                      { label: 'Rating', own: gapResult.benchmarks.own.rating || '—', avg: gapResult.benchmarks.competitorAvg.rating || '—' }
+                    ].map((b, i) => (
+                      <div key={i} className="bg-slate-950/60 border border-white/5 rounded-xl p-2.5">
+                        <div className="text-[10px] text-slate-400">{b.label}</div>
+                        <div className="font-bold text-white mt-0.5">{b.own} <span className="text-slate-500 font-normal">vs avg {b.avg}</span></div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Bucket Tabs */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { id: 'missing', label: `Missing (${gapResult.missing?.length || 0})` },
+                    { id: 'underIndexed', label: `Under-indexed (${gapResult.underIndexed?.length || 0})` },
+                    { id: 'covered', label: `Covered (${gapResult.covered?.length || 0})` }
+                  ].map(tab => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => { setGapBucket(tab.id); setSelectedGapTerms([]); }}
+                      className={clsx(
+                        'px-3 py-1 rounded-lg text-[11px] font-bold border transition-all',
+                        gapBucket === tab.id
+                          ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
+                          : 'bg-white/5 text-slate-400 hover:text-white border-white/5'
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Term Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-80 overflow-y-auto pr-1">
+                  {(gapResult[gapBucket] || []).map((item) => {
+                    const checked = selectedGapTerms.includes(item.term);
+                    return (
+                      <div
+                        key={item.term}
+                        onClick={() => !item.isTracked && toggleGapTerm(item.term)}
+                        className={clsx(
+                          'flex items-center justify-between gap-2 p-2.5 rounded-xl border text-xs transition-all',
+                          item.isTracked
+                            ? 'bg-emerald-950/20 border-emerald-500/20 opacity-80'
+                            : checked
+                              ? 'bg-indigo-950/40 border-indigo-500/50 cursor-pointer'
+                              : 'bg-white/5 border-white/10 hover:border-white/20 cursor-pointer'
+                        )}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {!item.isTracked && (
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {}}
+                              className="rounded border-white/20 bg-slate-800 text-indigo-500 shrink-0"
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-bold text-white truncate">{item.term}</div>
+                            <div className="text-[10px] text-slate-400 truncate">
+                              {item.competitorFields?.join(', ')}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 font-bold">
+                            {item.competitorCount}/{item.totalCompetitors}
+                          </span>
+                          {item.isTracked && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold uppercase">
+                              Tracked
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {(gapResult[gapBucket] || []).length === 0 && (
+                    <div className="col-span-full text-center text-xs text-slate-500 py-4">
+                      No terms in this category.
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Keyword Gaps & Opportunities */}
             <div className="space-y-3 pt-2">

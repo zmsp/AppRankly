@@ -188,7 +188,7 @@ export function getNormalizedPairings(input) {
  * Groups projects by pairing matching Apple and Google apps together.
  * Returns an array of merged project objects (when paired) and single project objects (when unpaired).
  */
-export function groupProjectsByPair(projectList = [], explicitPairings = []) {
+export function groupProjectsByPair(projectList = [], explicitPairings = [], ignoredPairings = []) {
   if (!Array.isArray(projectList) || projectList.length === 0) return [];
 
   const appleApps = projectList.filter(p => p.platform === 'apple');
@@ -197,8 +197,15 @@ export function groupProjectsByPair(projectList = [], explicitPairings = []) {
   const paired = [];
   const usedAppleKeys = new Set();
   const usedGoogleKeys = new Set();
+  const blockedPairs = new Set();
 
   const normalizedPairs = getNormalizedPairings(explicitPairings);
+  const allIgnored = [...normalizedPairs.filter(p => p.ignore), ...(Array.isArray(ignoredPairings) ? ignoredPairings : [])];
+  allIgnored.forEach(pair => {
+    const gId = String(pair.googlePackageName || pair.android || '').toLowerCase().trim();
+    const aId = String(pair.appleBundleId || pair.ios || '').toLowerCase().trim();
+    if (gId && aId) blockedPairs.add(`${gId}::${aId}`);
+  });
 
   if (normalizedPairs.length > 0) {
     normalizedPairs.forEach(pair => {
@@ -221,6 +228,7 @@ export function groupProjectsByPair(projectList = [], explicitPairings = []) {
     const matchedApple = appleApps.find(aApp => {
       const aKey = getProjectUrlSegment(aApp);
       if (usedAppleKeys.has(aKey)) return false;
+      if (blockedPairs.has(`${String(gKey).toLowerCase()}::${String(aKey).toLowerCase()}`)) return false;
       return isSimilarAppName(aApp.name, gApp.name, aApp.bundleId || aApp.packageName, gApp.packageName);
     });
 

@@ -383,14 +383,18 @@ npm run cache:clear   # Drop cached timeline states to force total downstream ca
 
 AppRankly includes a zero-dependency stdio MCP server ([app/mcp.js](app/mcp.js)) that connects AI agents (Antigravity, Claude Desktop, Cursor) to your AppRankly server over HTTP or local SQLite.
 
-### Exposed Tools
-- `list_apps` — List tracked apps from config and SQLite
-- `list_keywords` / `add_keywords` / `remove_keywords` — Manage tracked keywords per app and store
-- `check_keyword_difficulty` — Estimate keyword competition locally from top search results
-- `suggest_keywords` — Mine untracked keyword ideas from metadata, competitors, and autocomplete
-- `check_ranks` / `get_rank_history` — Run rank checks and fetch history + `>= 5` rank swing alerts
-- `get_competitor_changelog` — View tracked competitor title, subtitle, price, version, icon, and screenshot changes
-- `get_localization_matrix` — Rank untranslated Play storefronts by organic installs and keyword gaps
+### Exposed Tools (6)
+
+Grouped by domain to keep MCP schema token usage low. Legacy tool names remain accepted by `tools/call`.
+
+| Tool | Actions (`action`) | Required | Key Optional Args |
+|---|---|---|---|
+| `list_apps` | — | — | — |
+| `keywords` | `list`, `add`, `remove`, `track`, `prune` | `action`, `packageName` | `platform`, `keywords`, `tracked`, `trackedOnly`, `keywordId`, `term`, `cluster`, `unrankedDays`, `mode`, `dryRun` |
+| `research_keywords` | `difficulty`, `suggest` | `action` | `keyword`, `packageName`, `country`, `lang`, `limit`, `includeAutocomplete` |
+| `ranks` | `check`, `history` | `action` | `packageName`, `countries`, `country`, `keywordId`, `days`, `topN`, `swingThreshold` |
+| `competitors` | `add`, `remove`, `changelog`, `gap` | `action`, `packageName` | `platform`, `competitorPackage`, `competitorKey`, `competitorKeys`, `refresh`, `limit` |
+| `store_metadata` | `lint`, `matrix`, `translate` | `action`, `packageName` | `platform`, `title`, `subtitle`, `shortDescription`, `keywords`, `description`, `promoText`, `days`, `targetLocales`, `sourceMetadata`, `provider`, `model` |
 
 ### Antigravity Configuration (`~/.gemini/antigravity/mcp_config.json`)
 

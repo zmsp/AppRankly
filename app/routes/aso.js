@@ -558,23 +558,28 @@ router.post('/aso/competitors/add', async (req, res) => {
 
     const title = compData?.title || compData?.trackName || competitorPackage;
     const shortDesc = compData?.summary || compData?.subtitle || '';
+    const description = compData?.description || '';
     const rating = compData?.score || 0;
     const installsText = compData?.installs || '';
     const developer = compData?.developer || '';
     const category = compData?.category || '';
-    const iconUrl = compData?.icon || '';
+    const iconUrl = compData?.icon || compData?.iconUrl || '';
+    const version = compData?.version || '';
+    const price = compData?.priceText || '';
+    const screenshotsJson = Array.isArray(compData?.screenshots) ? JSON.stringify(compData.screenshots) : '[]';
     const store = isApple ? 'apple' : 'play';
     const compKey = compData?.appId || compData?.bundleId || competitorPackage;
 
     liveDb.prepare(`
       INSERT INTO aso_competitor (
-        package_name, platform, store, competitor_key, title, short_desc, rating, installs_text, developer, category, icon_url, pinned, fetched_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now'))
+        package_name, platform, store, competitor_key, title, short_desc, description, rating, installs_text, developer, category, icon_url, version, price, screenshots_json, pinned, fetched_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now'))
       ON CONFLICT(package_name, platform, store, competitor_key) DO UPDATE SET
-        title = excluded.title, short_desc = excluded.short_desc, rating = excluded.rating,
+        title = excluded.title, short_desc = excluded.short_desc, description = excluded.description, rating = excluded.rating,
         installs_text = excluded.installs_text, developer = excluded.developer,
-        icon_url = excluded.icon_url, pinned = 1, fetched_at = datetime('now')
-    `).run(packageName, platform, store, compKey, title, shortDesc, rating, installsText, developer, category, iconUrl);
+        icon_url = excluded.icon_url, version = excluded.version, price = excluded.price,
+        screenshots_json = excluded.screenshots_json, pinned = 1, fetched_at = datetime('now')
+    `).run(packageName, platform, store, compKey, title, shortDesc, description, rating, installsText, developer, category, iconUrl, version, price, screenshotsJson);
 
     res.json({
       success: true,
@@ -584,14 +589,180 @@ router.post('/aso/competitors/add', async (req, res) => {
         competitor_key: compKey,
         title,
         short_desc: shortDesc,
+        description,
         rating,
         installs_text: installsText,
         developer,
         category,
         icon_url: iconUrl,
+        version,
+        price,
         pinned: 1
       }
     });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Extract ASO keyword gaps from selected competitors (deterministic, zero external NLP deps)
+ */
+router.post('/aso/competitors/gap', async (req, res) => {
+  const { packageName, platform = 'play', competitorKeys = [], refresh = false, limit = 60 } = req.body;
+  if (!packageName) {
+    return res.status(400).json({ error: 'packageName is required' });
+  }
+
+  const liveDb = dbModule.db;
+  if (!liveDb) return res.status(500).json({ error: 'Database unavailable' });
+
+  try {
+    const { analyzeCompetitorGap } = require('../lib/aso/competitorGap');
+    const isApple = isApplePlatform(platform);
+    const store = isApple ? 'apple' : 'play';
+
+    // Load own listing
+    let ownListing = null;
+    try {
+      ownListing = isApple
+        ? await scraper.getAppleLookup(packageName)
+        : await scraper.getPlayListing(packageName);
+    } catch (_) {}
+    if (!ownListing) {
+      ownListing = liveDb.prepare(`
+        SELECT title, short_desc, subtitle, description, screenshots_json
+        FROM aso_listing_snapshot
+        WHERE package_name = ? AND platform = ?
+        ORDER BY fetched_at DESC LIMIT 1
+      `).get(packageName, platform) || {};
+    }
+
+    // Load tracked keywords
+    const trackedKeywords = liveDb.prepare(`
+      SELECT term FROM aso_keyword WHERE package_name = ? AND platform = ? AND tracked = 1
+    `).all(packageName, platform);
+
+    // Load selected competitors (or all stored for this app if none specified)
+    const keys = Array.isArray(competitorKeys) ? competitorKeys.map(k => String(k).trim()).filter(Boolean) : [];
+    let rows = [];
+    if (keys.length > 0) {
+      const placeholders = keys.map(() => '?').join(',');
+      rows = liveDb.prepare(`
+        SELECT * FROM aso_competitor
+        WHERE package_name = ? AND platform = ? AND competitor_key IN (${placeholders})
+      `).all(packageName, platform, ...keys);
+    } else {
+      rows = liveDb.prepare(`
+        SELECT * FROM aso_competitor
+        WHERE package_name = ? AND platform = ?
+      `).all(packageName, platform);
+    }
+
+    if (rows.length === 0) {
+      return res.json({
+        success: true,
+        competitorCount: 0,
+        benchmarks: null,
+        missing: [],
+        underIndexed: [],
+        covered: []
+      });
+    }
+
+    const updateCompStmt = liveDb.prepare(`
+      UPDATE aso_competitor
+      SET title = ?, short_desc = ?, description = ?, rating = ?, installs_text = ?,
+          icon_url = ?, version = ?, price = ?, screenshots_json = ?, fetched_at = datetime('now')
+      WHERE package_name = ? AND platform = ? AND store = ? AND competitor_key = ?
+    `);
+
+    const competitors = [];
+    for (const row of rows) {
+      let comp = { ...row };
+      const needsFetch = Boolean(refresh) || !row.description || !String(row.description).trim();
+      if (needsFetch) {
+        try {
+          const fetched = (row.store === 'apple' || isApple)
+            ? await scraper.getAppleLookup(row.competitor_key, { force: Boolean(refresh) })
+            : await scraper.getPlayListing(row.competitor_key, { force: Boolean(refresh) });
+          if (fetched && (fetched.title || fetched.description)) {
+            const screenshotsJson = Array.isArray(fetched.screenshots) ? JSON.stringify(fetched.screenshots) : (row.screenshots_json || '[]');
+            comp = {
+              ...row,
+              title: fetched.title || row.title || '',
+              short_desc: fetched.summary || fetched.subtitle || row.short_desc || '',
+              description: fetched.description || row.description || '',
+              releaseNotes: fetched.releaseNotes || fetched.recentChanges || '',
+              rating: fetched.score ?? row.rating ?? 0,
+              installs_text: fetched.installs || row.installs_text || '',
+              icon_url: fetched.iconUrl || fetched.icon || row.icon_url || '',
+              version: fetched.version || row.version || '',
+              price: fetched.priceText || row.price || '',
+              screenshots: fetched.screenshots || [],
+              screenshots_json: screenshotsJson
+            };
+            updateCompStmt.run(
+              comp.title, comp.short_desc, comp.description, comp.rating, comp.installs_text,
+              comp.icon_url, comp.version, comp.price, screenshotsJson,
+              packageName, platform, row.store || store, row.competitor_key
+            );
+          }
+        } catch (err) {
+          console.warn(`[ASO Gap] Failed refreshing ${row.competitor_key}:`, err.message);
+        }
+      }
+      competitors.push(comp);
+    }
+
+    const analysis = analyzeCompetitorGap({
+      ownListing,
+      trackedKeywords,
+      competitors,
+      limit: Math.min(150, Math.max(10, Number(limit) || 60))
+    });
+
+    res.json({ success: true, ...analysis });
+  } catch (err) {
+    console.error('[ASO Gap] Error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Batch add keywords to track
+ */
+router.post('/aso/keywords/add-batch', (req, res) => {
+  const { packageName, platform = 'play', terms = [], source = 'competitor_gap' } = req.body;
+  if (!packageName || !Array.isArray(terms) || terms.length === 0) {
+    return res.status(400).json({ error: 'packageName and non-empty terms array are required' });
+  }
+
+  const liveDb = dbModule.db;
+  if (!liveDb) return res.status(500).json({ error: 'Database unavailable' });
+
+  try {
+    const upsertStmt = liveDb.prepare(`
+      INSERT INTO aso_keyword (package_name, platform, term, normalized, source, tracked, added_at)
+      VALUES (?, ?, ?, ?, ?, 1, datetime('now'))
+      ON CONFLICT(package_name, platform, normalized) DO UPDATE SET tracked = 1
+    `);
+
+    const added = [];
+    const seen = new Set();
+    const tx = liveDb.transaction((list) => {
+      for (const raw of list) {
+        const cleanTerm = String(raw || '').trim();
+        const normalized = cleanTerm.toLowerCase();
+        if (!cleanTerm || seen.has(normalized)) continue;
+        seen.add(normalized);
+        upsertStmt.run(packageName, platform, cleanTerm, normalized, source);
+        added.push(cleanTerm);
+      }
+    });
+    tx(terms);
+
+    res.json({ success: true, addedCount: added.length, terms: added });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

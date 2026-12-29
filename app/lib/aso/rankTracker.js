@@ -1,6 +1,5 @@
 const { db } = require('../db');
 const { getPlaySearch, getAppleSearch } = require('./scraper');
-const { broadcastAlert } = require('../notifier');
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -97,6 +96,7 @@ async function runScheduledRankCheck({
 
           const alertObj = {
             packageName: kw.package_name,
+            platform: kw.platform || 'google',
             keywordId: kw.id,
             term: kw.term,
             country,
@@ -106,20 +106,6 @@ async function runScheduledRankCheck({
             direction: swing.direction
           };
           alerts.push(alertObj);
-
-          const arrow = swing.delta > 0 ? '▲' : '▼';
-          const prevLabel = prevRank === null ? 'Unranked' : `#${prevRank}`;
-          const newLabel = newRank === null ? 'Unranked' : `#${newRank}`;
-          await broadcastAlert({
-            title: `${arrow} Rank Swing (${kw.country || country.toUpperCase()}): "${kw.term}"`,
-            message: `${kw.package_name}: ${prevLabel} -> ${newLabel} (${swing.delta > 0 ? '+' : ''}${swing.delta})`,
-            topic: baseConfig.ntfyTopic || process.env.NTFY_TOPIC,
-            webhookUrl: baseConfig.webhookUrl || process.env.WEBHOOK_URL,
-            slackWebhookUrl: baseConfig.slackWebhookUrl || process.env.SLACK_WEBHOOK_URL,
-            telegram: baseConfig.telegram,
-            baseConfig,
-            eventType: 'rankSwings'
-          }).catch(() => {});
         }
       } catch (err) {
         console.warn(`[RankTracker] Check failed for "${kw.term}" (${country}):`, err.message);

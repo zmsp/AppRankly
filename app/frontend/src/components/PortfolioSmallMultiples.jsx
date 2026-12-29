@@ -1,11 +1,12 @@
 import React, { useState, useMemo } from 'react';
 import EChart from './EChart';
-import { Layers, ArrowUpDown, ArrowUpRight, TrendingUp, BarChart3 } from 'lucide-react';
+import { Layers, ArrowUpDown, ArrowUpRight, TrendingUp, BarChart3, Link2 } from 'lucide-react';
 import { PlayStoreIcon, AppleStoreIcon } from './icons/StoreIcons';
 import { formatNumber, formatCompactNumber, formatAsOfDate } from '../lib/format';
 import AppIcon from './AppIcon';
 import { getProjectUrlSegment } from '../lib/projectUtils';
 import { clsx } from 'clsx';
+import LinkAppModal from './LinkAppModal';
 
 function MiniAppChart({
   dates,
@@ -165,10 +166,22 @@ function MiniAppChart({
   return <EChart option={option} className="w-full h-full" />;
 }
 
-export default function PortfolioSmallMultiples({ projects = [], rawAppCount = null, appTrends = {}, onSelectProject }) {
+export default function PortfolioSmallMultiples({
+  projects = [],
+  allProjects = [],
+  rawAppCount = null,
+  appTrends = {},
+  onSelectProject,
+  pairings = null,
+  authToken,
+  isStaticMode,
+  isDemoMode,
+  onPairingsUpdated
+}) {
   const [sortMode, setSortMode] = useState('installs'); // 'installs', 'decliners', 'default'
   const [sparkMetric, setSparkMetric] = useState('installs'); // 'installs' | 'netGrowth' | 'activeDevices'
   const [chartType, setChartType] = useState('area'); // 'area' | 'bar'
+  const [linkingApp, setLinkingApp] = useState(null);
 
   if (!projects || projects.length === 0) {
     return (
@@ -635,19 +648,50 @@ export default function PortfolioSmallMultiples({ projects = [], rawAppCount = n
                     ? `peak ${peakVal} • ${avgVal}/d`
                     : (latestDate ? formatAsOfDate(latestDate) : 'Interactive trend')}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => onSelectProject && onSelectProject(getProjectUrlSegment(proj))}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-accent-blue text-slate-200 hover:text-slate-950 border border-white/10 hover:border-accent-blue text-[11px] font-bold transition-all cursor-pointer shrink-0"
-                >
-                  <span>Open Details</span>
-                  <ArrowUpRight size={13} />
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onPairingsUpdated && (
+                    <button
+                      type="button"
+                      onClick={() => setLinkingApp(proj)}
+                      title={isPairedMerged ? 'Manage linked iOS & Android stats' : 'Link stats with counterpart platform'}
+                      className={clsx(
+                        "inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition-all cursor-pointer",
+                        isPairedMerged
+                          ? "bg-accent-blue/10 text-accent-blue border-accent-blue/30 hover:bg-accent-blue/20"
+                          : "bg-white/5 text-slate-400 hover:text-white border-white/10 hover:bg-white/10"
+                      )}
+                    >
+                      <Link2 size={12} />
+                      <span>{isPairedMerged ? 'Linked' : 'Link'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onSelectProject && onSelectProject(getProjectUrlSegment(proj))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-accent-blue text-slate-200 hover:text-slate-950 border border-white/10 hover:border-accent-blue text-[11px] font-bold transition-all cursor-pointer shrink-0"
+                  >
+                    <span>Open Details</span>
+                    <ArrowUpRight size={13} />
+                  </button>
+                </div>
               </div>
             </div>
           );
         })}
       </div>
+
+      {linkingApp && (
+        <LinkAppModal
+          app={linkingApp}
+          projects={allProjects.length > 0 ? allProjects : projects}
+          pairings={pairings}
+          authToken={authToken}
+          isStaticMode={isStaticMode}
+          isDemoMode={isDemoMode}
+          onClose={() => setLinkingApp(null)}
+          onSaved={onPairingsUpdated}
+        />
+      )}
     </div>
   );
 }

@@ -27,6 +27,7 @@ function aggregateOverviews(overviewsWithNames) {
     if (key && curr.dailyTrends) {
       const trendEntry = {
         name: item.name || item.displayName || key,
+        displayName: item.displayName || item.name || key,
         packageName: item.packageName || key,
         platform: plat,
         dailyTrends: curr.dailyTrends,
@@ -368,14 +369,29 @@ function getNormalizedPairings(input) {
  */
 function matchAndPairApps(googleApps = [], appleApps = [], manualPairings = []) {
   const paired = [];
+  const ignored = [];
   const usedGooglePackages = new Set();
   const usedAppleBundles = new Set();
+  const blockedPairs = new Set();
 
   const normalizedPairs = getNormalizedPairings(manualPairings);
 
   if (normalizedPairs.length > 0) {
     normalizedPairs.forEach(pair => {
-      if (pair.ignore) return;
+      if (pair.ignore) {
+        const gId = normalizePackageOrBundle(pair.googlePackageName);
+        const aId = normalizePackageOrBundle(pair.appleBundleId);
+        if (gId && aId) {
+          blockedPairs.add(`${gId}::${aId}`);
+        }
+        ignored.push({
+          id: pair.id || `ignore-${gId || aId}`,
+          googlePackageName: pair.googlePackageName || '',
+          appleBundleId: pair.appleBundleId || '',
+          ignore: true
+        });
+        return;
+      }
       const gApp = googleApps.find(g => pair.googlePackageName && normalizePackageOrBundle(g.packageName) === normalizePackageOrBundle(pair.googlePackageName));
       const aApp = appleApps.find(a => pair.appleBundleId && normalizePackageOrBundle(a.bundleId || a.packageName) === normalizePackageOrBundle(pair.appleBundleId));
 
@@ -397,9 +413,12 @@ function matchAndPairApps(googleApps = [], appleApps = [], manualPairings = []) 
   googleApps.forEach(gApp => {
     if (usedGooglePackages.has(gApp.packageName)) return;
 
+    const gId = normalizePackageOrBundle(gApp.packageName);
     const match = appleApps.find(aApp => {
-      if (usedAppleBundles.has(aApp.bundleId || aApp.packageName)) return false;
-      return isSimilarAppName(aApp.name, gApp.name, aApp.bundleId || aApp.packageName, gApp.packageName);
+      const aPkg = aApp.bundleId || aApp.packageName;
+      if (usedAppleBundles.has(aPkg)) return false;
+      if (blockedPairs.has(`${gId}::${normalizePackageOrBundle(aPkg)}`)) return false;
+      return isSimilarAppName(aApp.name, gApp.name, aPkg, gApp.packageName);
     });
 
     if (match) {
@@ -423,7 +442,7 @@ function matchAndPairApps(googleApps = [], appleApps = [], manualPairings = []) 
   const unpairedGoogle = googleApps.filter(g => !usedGooglePackages.has(g.packageName));
   const unpairedApple = appleApps.filter(a => !usedAppleBundles.has(a.bundleId || a.packageName));
 
-  return { paired, unpairedGoogle, unpairedApple };
+  return { paired, unpairedGoogle, unpairedApple, ignored };
 }
 
 /**

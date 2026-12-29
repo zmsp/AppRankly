@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const { db } = require('../db');
-const { getPlayListing } = require('./scraper');
+const { getPlayListing, getAppleLookup } = require('./scraper');
 
 const TRACKED_FIELDS = [
   { key: 'title', listingKey: 'title' },
@@ -41,7 +41,7 @@ function diffCompetitorSnapshots(prevRow, nextListing) {
 async function checkCompetitorChangelogs({ packageName = null, fetchFn = null } = {}) {
   if (!db) return { checked: 0, changesLogged: 0, events: [] };
 
-  let sql = `SELECT * FROM aso_competitor WHERE store = 'play'`;
+  let sql = `SELECT * FROM aso_competitor WHERE store IN ('play', 'apple')`;
   const params = [];
   if (packageName) {
     sql += ' AND package_name = ?';
@@ -61,13 +61,17 @@ async function checkCompetitorChangelogs({ packageName = null, fetchFn = null } 
     WHERE package_name = ? AND platform = ? AND store = ? AND competitor_key = ?
   `);
 
-  const fetcher = fetchFn || ((id) => getPlayListing(id, { force: true }));
   const events = [];
   let checked = 0;
 
   for (const comp of competitors) {
     try {
-      const listing = await fetcher(comp.competitor_key);
+      const store = comp.store || 'play';
+      const listing = fetchFn
+        ? await fetchFn(comp.competitor_key, store)
+        : (store === 'apple'
+          ? await getAppleLookup(comp.competitor_key, { force: true })
+          : await getPlayListing(comp.competitor_key, { force: true }));
       if (!listing || !listing.title) continue;
       checked++;
 
@@ -76,7 +80,7 @@ async function checkCompetitorChangelogs({ packageName = null, fetchFn = null } 
         insertChangeStmt.run(
           comp.package_name,
           comp.competitor_key,
-          comp.store || 'play',
+          store,
           ch.field,
           ch.oldValue,
           ch.newValue
@@ -84,6 +88,8 @@ async function checkCompetitorChangelogs({ packageName = null, fetchFn = null } 
         events.push({
           packageName: comp.package_name,
           competitorKey: comp.competitor_key,
+          competitorTitle: nextNormalized.title || comp.title || comp.competitor_key,
+          store,
           field: ch.field,
           oldValue: ch.oldValue,
           newValue: ch.newValue

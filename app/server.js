@@ -916,9 +916,63 @@ app.post("/api/projects/refresh-icons", authenticate, async (req, res) => {
 
 app.get("/api/pairings", authenticate, async (req, res) => {
   const baseConfig = getBaseConfig();
-  if (!baseConfig) return res.json({ paired: [], unpairedGoogle: [], unpairedApple: [] });
+  if (!baseConfig) return res.json({ paired: [], unpairedGoogle: [], unpairedApple: [], ignored: [] });
   const rawProjects = await fetchPackagesByPlatform('all', baseConfig);
   res.json(matchAndPairApps(rawProjects.filter(p => p.platform === 'google'), rawProjects.filter(p => p.platform === 'apple'), baseConfig));
+});
+
+app.post("/api/pairings/link", authenticate, async (req, res) => {
+  const activePath = getActualConfigPath();
+  if (!fs.existsSync(activePath)) return res.status(404).json({ error: "Config file not found" });
+  const { android = "", ios = "", name = "", unlink = false } = req.body || {};
+  const gId = String(android || "").trim();
+  const aId = String(ios || "").trim();
+  if (!gId && !aId) return res.status(400).json({ error: "android or ios identifier is required" });
+
+  try {
+    const rawText = fs.readFileSync(activePath, "utf8");
+    const config = JSON.parse(rawText);
+    const existing = Array.isArray(config.combinedApps) ? config.combinedApps : [];
+    const norm = (v) => String(v || "").trim().toLowerCase();
+
+    const filtered = existing.filter((p) => {
+      if (!p || typeof p !== "object") return true;
+      const pG = norm(p.android || p.google || p.googlePackageName || p.packageName);
+      const pA = norm(p.ios || p.apple || p.appleBundleId || p.bundleId);
+      if (unlink) {
+        if (gId && aId) return !(pG === norm(gId) && pA === norm(aId));
+        return !(gId && pG === norm(gId)) && !(aId && pA === norm(aId));
+      }
+      return !(gId && pG === norm(gId)) && !(aId && pA === norm(aId));
+    });
+
+    if (unlink) {
+      if (gId && aId) {
+        filtered.push({ name: "", android: gId, ios: aId, ignore: true });
+      }
+    } else if (gId && aId) {
+      filtered.push({ name: String(name || "").trim(), android: gId, ios: aId });
+    }
+
+    config.combinedApps = filtered;
+    fs.writeFileSync(activePath + ".bak", rawText);
+    fs.writeFileSync(activePath, JSON.stringify(config, null, 2), "utf8");
+    invalidateConfigCache();
+    resolver.clearCache("projects");
+
+    const baseConfig = getBaseConfig();
+    const ignoredSet = getIgnoredSet(baseConfig);
+    const projects = await resolver.resolve("projects", {}, () => buildProjectsList(baseConfig, { forceIcons: false }));
+    const filteredProjects = projects.filter(p => !isIgnored(p, ignoredSet));
+    const pairings = matchAndPairApps(
+      filteredProjects.filter(p => p.platform === "google"),
+      filteredProjects.filter(p => p.platform === "apple"),
+      baseConfig
+    );
+    res.json({ success: true, combinedApps: filtered, pairings });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to update app link", details: err.message });
+  }
 });
 
 app.post("/api/stats", authenticate, async (req, res) => {

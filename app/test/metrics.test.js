@@ -56,6 +56,7 @@ assert.strictEqual(aggregated.dailyTrends[0].activeDevices, 150);
 assert.strictEqual(aggregated.dailyTrends[0].dailyInstalls, 7);
 assert.ok(aggregated.appTrends['app1'].dailyTrends);
 assert.ok(aggregated.appTrends['app1'].trends);
+assert.strictEqual(aggregated.appTrends['app1'].displayName, 'app1');
 assert.strictEqual(aggregated.appTrends['app1'].trends[0].dailyInstalls, 5);
 
 // Test matchAndPairApps
@@ -75,13 +76,15 @@ assert.strictEqual(pairedResult.paired[0].isManual, true);
 assert.strictEqual(pairedResult.paired[1].isManual, false);
 assert.strictEqual(pairedResult.paired[1].googleApp.packageName, 'io.github.zmsp.cardtrack');
 
-// Test ignored pairing in matchAndPairApps
+// Test ignored pairing in matchAndPairApps blocks auto-matching
 const manualWithIgnore = [
-  { id: 'custom-1', googlePackageName: 'io.github.zmsp.instaboard', appleBundleId: 'com.solo.app', ignore: true }
+  { id: 'custom-1', googlePackageName: 'io.github.zmsp.cardtrack', appleBundleId: 'io.github.zmsp.cardtrack', ignore: true }
 ];
 const pairedIgnoreResult = matchAndPairApps(gApps, aApps, manualWithIgnore);
-assert.strictEqual(pairedIgnoreResult.paired.length, 1);
-assert.strictEqual(pairedIgnoreResult.paired[0].isManual, false);
+assert.strictEqual(pairedIgnoreResult.paired.length, 0);
+assert.strictEqual(pairedIgnoreResult.ignored.length, 1);
+assert.strictEqual(pairedIgnoreResult.unpairedGoogle.length, 2);
+assert.strictEqual(pairedIgnoreResult.unpairedApple.length, 2);
 
 // Test viewerFactory getIgnoredSet & isIgnored
 const { getIgnoredSet, isIgnored } = require('../lib/viewerFactory');

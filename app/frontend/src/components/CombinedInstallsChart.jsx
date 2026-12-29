@@ -55,7 +55,7 @@ export default function CombinedInstallsChart({
       const plat = entry?.platform || (key.startsWith('apple:') ? 'apple' : key.startsWith('google:') ? 'google' : '');
       const cleanKey = key.replace(/^(google|apple):/, '');
       const matchedProj = resolveProjectMatch(key, entry);
-      const resolvedName = entry?.displayName || matchedProj?.name || cleanKey;
+      const resolvedName = entry?.displayName || entry?.name || matchedProj?.name || cleanKey;
       const dedupeKey = `${plat}:${resolvedName.toLowerCase()}`;
       if (seenLabels.has(dedupeKey)) return false;
 
@@ -97,7 +97,7 @@ export default function CombinedInstallsChart({
       const color = CATEGORICAL_PALETTE[index % CATEGORICAL_PALETTE.length];
 
       const matchedProj = resolveProjectMatch(appKey, trendEntry);
-      const baseName = trendEntry?.displayName || matchedProj?.name || appKey.replace(/^(google|apple):/, '');
+      const baseName = trendEntry?.displayName || trendEntry?.name || matchedProj?.name || appKey.replace(/^(google|apple):/, '');
       const platTag = isApple ? ' (iOS)' : isGoogle ? ' (Android)' : '';
       const fullName = (baseName.includes('(') || !platTag) ? baseName : `${baseName}${platTag}`;
       const displayName = fullName.length > 24 ? `${fullName.slice(0, 22)}…` : fullName;
