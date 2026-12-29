@@ -256,9 +256,175 @@ function analyzeCompetitorGap({
   };
 }
 
+/**
+ * Normalizes listing fields and upserts a competitor row into aso_competitor.
+ */
+async function upsertCompetitorFromStore({ db, scraper, packageName, platform = 'play', competitorPackage }) {
+  const isApple = platform === 'apple' || platform === 'ios';
+  const store = isApple ? 'apple' : 'play';
+  const compData = isApple
+    ? await scraper.getAppleLookup(competitorPackage)
+    : await scraper.getPlayListing(competitorPackage);
+
+  const compKey = compData?.appId || compData?.bundleId || competitorPackage;
+  const title = compData?.title || compData?.trackName || competitorPackage;
+  const shortDesc = compData?.summary || compData?.subtitle || '';
+  const description = compData?.description || '';
+  const rating = compData?.score || 0;
+  const installsText = compData?.installs || '';
+  const developer = compData?.developer || '';
+  const category = compData?.category || '';
+  const iconUrl = compData?.icon || compData?.iconUrl || '';
+  const version = compData?.version || '';
+  const price = compData?.priceText || '';
+  const screenshotsJson = Array.isArray(compData?.screenshots) ? JSON.stringify(compData.screenshots) : '[]';
+
+  db.prepare(`
+    INSERT INTO aso_competitor (
+      package_name, platform, store, competitor_key, title, short_desc, description, rating, installs_text, developer, category, icon_url, version, price, screenshots_json, pinned, fetched_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now'))
+    ON CONFLICT(package_name, platform, store, competitor_key) DO UPDATE SET
+      title = excluded.title, short_desc = excluded.short_desc, description = excluded.description, rating = excluded.rating,
+      installs_text = excluded.installs_text, developer = excluded.developer,
+      icon_url = excluded.icon_url, version = excluded.version, price = excluded.price,
+      screenshots_json = excluded.screenshots_json, pinned = 1, fetched_at = datetime('now')
+  `).run(packageName, platform, store, compKey, title, shortDesc, description, rating, installsText, developer, category, iconUrl, version, price, screenshotsJson);
+
+  return {
+    package_name: packageName,
+    platform,
+    store,
+    competitor_key: compKey,
+    title,
+    short_desc: shortDesc,
+    description,
+    rating,
+    installs_text: installsText,
+    developer,
+    category,
+    icon_url: iconUrl,
+    version,
+    price,
+    pinned: 1
+  };
+}
+
+/**
+ * Loads own listing, tracked keywords, and competitor metadata (refreshing concurrently when needed),
+ * then computes deterministic ASO keyword gaps.
+ */
+async function runCompetitorGapAnalysis({
+  db,
+  scraper,
+  packageName,
+  platform = 'play',
+  competitorKeys = [],
+  refresh = false,
+  limit = 60
+}) {
+  if (!db) throw new Error('Database unavailable');
+  if (!packageName) throw new Error('packageName is required');
+
+  const isApple = platform === 'apple' || platform === 'ios';
+  const store = isApple ? 'apple' : 'play';
+
+  let ownListing = null;
+  try {
+    ownListing = isApple
+      ? await scraper.getAppleLookup(packageName, { force: Boolean(refresh) })
+      : await scraper.getPlayListing(packageName, { force: Boolean(refresh) });
+  } catch (_) {}
+
+  if (!ownListing) {
+    ownListing = db.prepare(`
+      SELECT title, short_desc, subtitle, description, screenshots_json
+      FROM aso_listing_snapshot
+      WHERE package_name = ? AND platform = ?
+      ORDER BY fetched_at DESC LIMIT 1
+    `).get(packageName, platform) || {};
+  }
+
+  const trackedKeywords = db.prepare(
+    'SELECT term FROM aso_keyword WHERE package_name = ? AND platform = ? AND tracked = 1'
+  ).all(packageName, platform);
+
+  const keys = Array.isArray(competitorKeys) ? competitorKeys.map(k => String(k).trim()).filter(Boolean) : [];
+  const rows = keys.length > 0
+    ? db.prepare(`
+        SELECT * FROM aso_competitor
+        WHERE package_name = ? AND platform = ? AND competitor_key IN (${keys.map(() => '?').join(',')})
+      `).all(packageName, platform, ...keys)
+    : db.prepare(`
+        SELECT * FROM aso_competitor
+        WHERE package_name = ? AND platform = ?
+      `).all(packageName, platform);
+
+  if (rows.length === 0) {
+    return {
+      success: true,
+      competitorCount: 0,
+      benchmarks: null,
+      missing: [],
+      underIndexed: [],
+      covered: []
+    };
+  }
+
+  const updateCompStmt = db.prepare(`
+    UPDATE aso_competitor
+    SET title = ?, short_desc = ?, description = ?, rating = ?, installs_text = ?,
+        icon_url = ?, version = ?, price = ?, screenshots_json = ?, fetched_at = datetime('now')
+    WHERE package_name = ? AND platform = ? AND store = ? AND competitor_key = ?
+  `);
+
+  const competitors = await Promise.all(rows.map(async (row) => {
+    const needsFetch = Boolean(refresh) || !row.description || !String(row.description).trim();
+    if (!needsFetch) return row;
+
+    try {
+      const fetched = (row.store === 'apple' || isApple)
+        ? await scraper.getAppleLookup(row.competitor_key, { force: Boolean(refresh) })
+        : await scraper.getPlayListing(row.competitor_key, { force: Boolean(refresh) });
+      if (!fetched || (!fetched.title && !fetched.description)) return row;
+
+      const screenshotsJson = Array.isArray(fetched.screenshots) ? JSON.stringify(fetched.screenshots) : (row.screenshots_json || '[]');
+      const updated = {
+        ...row,
+        title: fetched.title || row.title || '',
+        short_desc: fetched.summary || fetched.subtitle || row.short_desc || '',
+        description: fetched.description || row.description || '',
+        releaseNotes: fetched.releaseNotes || fetched.recentChanges || '',
+        rating: fetched.score ?? row.rating ?? 0,
+        installs_text: fetched.installs || row.installs_text || '',
+        icon_url: fetched.iconUrl || fetched.icon || row.icon_url || '',
+        version: fetched.version || row.version || '',
+        price: fetched.priceText || row.price || '',
+        screenshots: fetched.screenshots || [],
+        screenshots_json: screenshotsJson
+      };
+      updateCompStmt.run(
+        updated.title, updated.short_desc, updated.description, updated.rating, updated.installs_text,
+        updated.icon_url, updated.version, updated.price, screenshotsJson,
+        packageName, platform, row.store || store, row.competitor_key
+      );
+      return updated;
+    } catch (err) {
+      console.warn(`[ASO Gap] Failed refreshing ${row.competitor_key}:`, err.message);
+      return row;
+    }
+  }));
+
+  const clampedLimit = Math.min(150, Math.max(10, Number(limit) || 60));
+  const result = analyzeCompetitorGap({ ownListing, trackedKeywords, competitors, limit: clampedLimit });
+  return { success: true, ...result };
+}
+
 module.exports = {
   STOPWORDS,
+  tokenize,
   extractListingPhrases,
   getMetadataMetrics,
-  analyzeCompetitorGap
+  analyzeCompetitorGap,
+  upsertCompetitorFromStore,
+  runCompetitorGapAnalysis
 };

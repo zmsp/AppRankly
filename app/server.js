@@ -19,7 +19,7 @@ const { NOTES_DIR, ensureGitNotesRepo, getNotesFromStorage, saveNoteToStorage, d
 
 const AppleAppStoreStatsViewer = require("./lib/AppleAppStoreStatsViewer");
 const resolver = require("./lib/resolver");
-const { aggregateOverviews, matchAndPairApps, correlateReleases, calculateRetentionBenchmarks, weekdayAverages, linearForecast, fillContinuousDailyTrends, aggregateSalesReports } = require("./lib/metrics");
+const { aggregateOverviews, matchAndPairApps, getNormalizedPairings, correlateReleases, calculateRetentionBenchmarks, weekdayAverages, linearForecast, fillContinuousDailyTrends, aggregateSalesReports } = require("./lib/metrics");
 const { ensureDirectoriesAndTemplates } = require("./lib/init");
 const asoRouter = require("./routes/aso");
 const { sendNtfyNotification, sendWebhookNotification, sendTelegramNotification, syncNtfyTopicMessages, clearNotifications, markNotificationsRead } = require("./lib/notifier");
@@ -932,29 +932,44 @@ app.post("/api/pairings/link", authenticate, async (req, res) => {
   try {
     const rawText = fs.readFileSync(activePath, "utf8");
     const config = JSON.parse(rawText);
-    const existing = Array.isArray(config.combinedApps) ? config.combinedApps : [];
     const norm = (v) => String(v || "").trim().toLowerCase();
+    const existing = getNormalizedPairings(config);
 
-    const filtered = existing.filter((p) => {
-      if (!p || typeof p !== "object") return true;
-      const pG = norm(p.android || p.google || p.googlePackageName || p.packageName);
-      const pA = norm(p.ios || p.apple || p.appleBundleId || p.bundleId);
-      if (unlink) {
-        if (gId && aId) return !(pG === norm(gId) && pA === norm(aId));
-        return !(gId && pG === norm(gId)) && !(aId && pA === norm(aId));
+    let preservedConsoleAppId = null;
+    const filtered = [];
+    for (const p of existing) {
+      const pG = norm(p.googlePackageName);
+      const pA = norm(p.appleBundleId);
+      const matchesG = gId && pG === norm(gId);
+      const matchesA = aId && pA === norm(aId);
+      if (unlink ? (gId && aId ? matchesG && matchesA : matchesG || matchesA) : (matchesG || matchesA)) {
+        if (!preservedConsoleAppId && p.consoleAppId) preservedConsoleAppId = p.consoleAppId;
+        continue;
       }
-      return !(gId && pG === norm(gId)) && !(aId && pA === norm(aId));
-    });
+      const entry = {
+        name: p.name || "",
+        android: p.googlePackageName || "",
+        ios: p.appleBundleId || ""
+      };
+      if (p.ignore) entry.ignore = true;
+      if (p.consoleAppId) entry.consoleAppId = p.consoleAppId;
+      filtered.push(entry);
+    }
 
     if (unlink) {
       if (gId && aId) {
         filtered.push({ name: "", android: gId, ios: aId, ignore: true });
       }
     } else if (gId && aId) {
-      filtered.push({ name: String(name || "").trim(), android: gId, ios: aId });
+      const nextEntry = { name: String(name || "").trim(), android: gId, ios: aId };
+      if (preservedConsoleAppId) nextEntry.consoleAppId = preservedConsoleAppId;
+      filtered.push(nextEntry);
     }
 
     config.combinedApps = filtered;
+    for (const alias of ["crossPlatformApps", "pairedApps", "multiPlatformApps", "appPairings", "pairs"]) {
+      delete config[alias];
+    }
     fs.writeFileSync(activePath + ".bak", rawText);
     fs.writeFileSync(activePath, JSON.stringify(config, null, 2), "utf8");
     invalidateConfigCache();

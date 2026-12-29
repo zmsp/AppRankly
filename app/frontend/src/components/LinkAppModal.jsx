@@ -71,15 +71,12 @@ export default function LinkAppModal({
 
   const isReadOnly = isStaticMode || isDemoMode;
   const baseId = getAppId(baseApp);
+  const currentCounterpartId = getAppId(currentCounterpart);
 
-  const handleSave = async () => {
-    if (isReadOnly || !selectedTargetId) return;
+  const submitLink = async (payload) => {
     setSaving(true);
     setError(null);
     try {
-      const payload = isGoogle
-        ? { android: baseId, ios: selectedTargetId, name: displayName.trim() }
-        : { android: selectedTargetId, ios: baseId, name: displayName.trim() };
       const res = await apiFetch('/api/pairings/link', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -87,42 +84,41 @@ export default function LinkAppModal({
       }, authToken, isStaticMode);
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to save link');
+        throw new Error(data.error || 'Failed to update app link');
       }
       if (onSaved && data.pairings) onSaved(data.pairings);
       onClose();
     } catch (err) {
-      setError(err.message || 'Failed to save link');
+      setError(err.message || 'Failed to update app link');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleUnlink = async () => {
-    if (isReadOnly || !currentCounterpart) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const targetId = getAppId(currentCounterpart);
-      const payload = isGoogle
-        ? { android: baseId, ios: targetId, unlink: true }
-        : { android: targetId, ios: baseId, unlink: true };
-      const res = await apiFetch('/api/pairings/link', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      }, authToken, isStaticMode);
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to unlink apps');
-      }
-      if (onSaved && data.pairings) onSaved(data.pairings);
-      onClose();
-    } catch (err) {
-      setError(err.message || 'Failed to unlink apps');
-    } finally {
-      setSaving(false);
+  const handleSave = () => {
+    if (isReadOnly) return;
+    if (!selectedTargetId) {
+      if (!currentCounterpartId) return;
+      return submitLink(
+        isGoogle
+          ? { android: baseId, ios: currentCounterpartId, unlink: true }
+          : { android: currentCounterpartId, ios: baseId, unlink: true }
+      );
     }
+    return submitLink(
+      isGoogle
+        ? { android: baseId, ios: selectedTargetId, name: displayName.trim() }
+        : { android: selectedTargetId, ios: baseId, name: displayName.trim() }
+    );
+  };
+
+  const handleUnlink = () => {
+    if (isReadOnly || !currentCounterpartId) return;
+    return submitLink(
+      isGoogle
+        ? { android: baseId, ios: currentCounterpartId, unlink: true }
+        : { android: currentCounterpartId, ios: baseId, unlink: true }
+    );
   };
 
   return (
@@ -256,7 +252,7 @@ export default function LinkAppModal({
             <button
               type="button"
               onClick={handleSave}
-              disabled={isReadOnly || saving || !selectedTargetId}
+              disabled={isReadOnly || saving || (!selectedTargetId && !currentCounterpartId)}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-accent-blue text-slate-950 hover:bg-accent-blue/90 transition-all cursor-pointer disabled:opacity-50"
             >
               {saving && <Loader2 size={13} className="animate-spin" />}

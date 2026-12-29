@@ -329,6 +329,9 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
   const downloadConversionRate = pageViews > 0 ? downloads / pageViews : (isDemoMode ? 0.22 : 0);
 
   useEffect(() => {
+    setGapResult(null);
+    setSelectedCompetitorKeys([]);
+    setSelectedGapTerms([]);
     fetchAiStatus();
     fetchAsoOverview();
   }, [selectedProjectIndex, platform, packageName]);
@@ -1108,7 +1111,7 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
           };
         });
         setSelectedGapTerms([]);
-        loadAsoOverview();
+        fetchAsoOverview();
       }
     } catch (err) {
       console.warn('Track gap terms error:', err.message);
@@ -2246,7 +2249,7 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
                   const isSelected = selectedCompetitorKeys.includes(compKey);
                   return (
                     <div
-                      key={idx}
+                      key={compKey || idx}
                       onClick={() => toggleCompetitorSelection(compKey)}
                       className={clsx(
                         'bg-slate-900/60 p-4 rounded-2xl border space-y-2 cursor-pointer transition-all',

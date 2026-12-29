@@ -125,13 +125,47 @@ async function runTests() {
   const brRow = matrix.find(m => m.country === 'br');
   assert(brRow && brRow.organicInstalls === 5000 && brRow.opportunityScore > 0, 'Brazil should rank with 5000 organic installs');
 
-  // 7. MCP Server JSON-RPC (initialize, tools/list, add_keywords, list_keywords, remove_keywords)
+  // 7. MCP Server JSON-RPC (initialize, tools/list, grouped + legacy calls)
   const initResp = await handleJsonRpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
   assert.strictEqual(initResp.result.serverInfo.name, 'apprankly-aso');
 
   const listResp = await handleJsonRpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-  assert(listResp.result.tools.some(t => t.name === 'add_keywords'));
-  assert(listResp.result.tools.some(t => t.name === 'check_keyword_difficulty'));
+  assert.deepStrictEqual(
+    listResp.result.tools.map(t => t.name),
+    ['list_apps', 'keywords', 'research_keywords', 'ranks', 'competitors', 'store_metadata']
+  );
+
+  // Grouped keywords tool (add -> list -> remove)
+  const groupedAddResp = await handleJsonRpc({
+    jsonrpc: '2.0',
+    id: 30,
+    method: 'tools/call',
+    params: {
+      name: 'keywords',
+      arguments: { action: 'add', packageName: testPkg, platform: 'play', keywords: ['pomodoro', 'deep work', 'pomodoro'], tracked: true }
+    }
+  });
+  const groupedAddData = JSON.parse(groupedAddResp.result.content[0].text);
+  assert.strictEqual(groupedAddData.totalAdded, 2, 'Grouped keywords add should add 2 unique keywords');
+
+  const groupedListResp = await handleJsonRpc({
+    jsonrpc: '2.0',
+    id: 31,
+    method: 'tools/call',
+    params: { name: 'keywords', arguments: { action: 'list', packageName: testPkg, trackedOnly: true } }
+  });
+  const groupedListData = JSON.parse(groupedListResp.result.content[0].text);
+  assert(groupedListData.keywords.some(k => k.term === 'deep work'));
+
+  const groupedRmResp = await handleJsonRpc({
+    jsonrpc: '2.0',
+    id: 32,
+    method: 'tools/call',
+    params: { name: 'keywords', arguments: { action: 'remove', packageName: testPkg, keywords: ['pomodoro', 'deep work'] } }
+  });
+  assert.strictEqual(JSON.parse(groupedRmResp.result.content[0].text).removed, 2);
+
+  // Legacy aliases remain supported in tools/call
 
   const addResp = await handleJsonRpc({
     jsonrpc: '2.0',

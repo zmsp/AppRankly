@@ -449,7 +449,7 @@ async function handleLocalToolCall(name, args = {}) {
   const { estimateKeywordDifficulty } = require('./lib/aso/difficulty');
   const { getLocalKeywordSuggestions } = require('./lib/aso/suggestions');
   const { runScheduledRankCheck, getRankHistory } = require('./lib/aso/rankTracker');
-  const { getCompetitorChangelog } = require('./lib/aso/competitorChangelog');
+  const { getCompetitorChangelog, summarizeCompetitorCadence } = require('./lib/aso/competitorChangelog');
   const { getLocalizationMatrix } = require('./lib/aso/localizationMatrix');
 
   if (db) migrate();
@@ -576,106 +576,31 @@ async function handleLocalToolCall(name, args = {}) {
         days: args.days || 30
       });
 
-    case 'get_competitor_changelog':
+    case 'get_competitor_changelog': {
+      const events = getCompetitorChangelog({
+        packageName: args.packageName,
+        competitorKey: args.competitorKey || null,
+        limit: args.limit || 100
+      });
       return {
         packageName: args.packageName,
-        events: getCompetitorChangelog({
-          packageName: args.packageName,
-          competitorKey: args.competitorKey || null,
-          limit: args.limit || 100
-        })
+        events,
+        cadence: summarizeCompetitorCadence(events)
       };
+    }
 
     case 'get_competitor_gap': {
-      if (!db) throw new Error('SQLite database unavailable.');
-      const { packageName, platform = 'play', competitorKeys = [], refresh = false, limit = 60 } = args;
-      if (!packageName) throw new Error('packageName is required.');
-      const { analyzeCompetitorGap } = require('./lib/aso/competitorGap');
+      const { runCompetitorGapAnalysis } = require('./lib/aso/competitorGap');
       const scraper = require('./lib/aso/scraper');
-      const isApple = platform === 'apple' || platform === 'ios';
-      const store = isApple ? 'apple' : 'play';
-
-      let ownListing = null;
-      if (refresh) {
-        try {
-          ownListing = isApple
-            ? await scraper.getAppleLookup(packageName, { force: true })
-            : await scraper.getPlayListing(packageName, { force: true });
-        } catch (_) {}
-      }
-      if (!ownListing) {
-        ownListing = db.prepare(`
-          SELECT title, short_desc, subtitle, description, screenshots_json
-          FROM aso_listing_snapshot
-          WHERE package_name = ? AND platform = ?
-          ORDER BY fetched_at DESC LIMIT 1
-        `).get(packageName, platform) || {};
-      }
-
-      const trackedKeywords = db.prepare(
-        'SELECT term FROM aso_keyword WHERE package_name = ? AND platform = ? AND tracked = 1'
-      ).all(packageName, platform);
-
-      const keys = Array.isArray(competitorKeys) ? competitorKeys.map(k => String(k).trim()).filter(Boolean) : [];
-      const rows = keys.length > 0
-        ? db.prepare(`
-            SELECT * FROM aso_competitor
-            WHERE package_name = ? AND platform = ? AND competitor_key IN (${keys.map(() => '?').join(',')})
-          `).all(packageName, platform, ...keys)
-        : db.prepare(`
-            SELECT * FROM aso_competitor
-            WHERE package_name = ? AND platform = ?
-          `).all(packageName, platform);
-
-      if (rows.length === 0) {
-        return { success: true, competitorCount: 0, benchmarks: null, missing: [], underIndexed: [], covered: [] };
-      }
-
-      const updateCompStmt = db.prepare(`
-        UPDATE aso_competitor
-        SET title = ?, short_desc = ?, description = ?, rating = ?, installs_text = ?,
-            icon_url = ?, version = ?, price = ?, screenshots_json = ?, fetched_at = datetime('now')
-        WHERE package_name = ? AND platform = ? AND store = ? AND competitor_key = ?
-      `);
-
-      const competitors = [];
-      for (const row of rows) {
-        let comp = { ...row };
-        const needsFetch = Boolean(refresh) || !row.description || !String(row.description).trim();
-        if (needsFetch) {
-          try {
-            const fetched = (row.store === 'apple' || isApple)
-              ? await scraper.getAppleLookup(row.competitor_key, { force: Boolean(refresh) })
-              : await scraper.getPlayListing(row.competitor_key, { force: Boolean(refresh) });
-            if (fetched && (fetched.title || fetched.description)) {
-              const screenshotsJson = Array.isArray(fetched.screenshots) ? JSON.stringify(fetched.screenshots) : (row.screenshots_json || '[]');
-              comp = {
-                ...row,
-                title: fetched.title || row.title || '',
-                short_desc: fetched.summary || fetched.subtitle || row.short_desc || '',
-                description: fetched.description || row.description || '',
-                releaseNotes: fetched.releaseNotes || fetched.recentChanges || '',
-                rating: fetched.score ?? row.rating ?? 0,
-                installs_text: fetched.installs || row.installs_text || '',
-                icon_url: fetched.iconUrl || fetched.icon || row.icon_url || '',
-                version: fetched.version || row.version || '',
-                price: fetched.priceText || row.price || '',
-                screenshots: fetched.screenshots || [],
-                screenshots_json: screenshotsJson
-              };
-              updateCompStmt.run(
-                comp.title, comp.short_desc, comp.description, comp.rating, comp.installs_text,
-                comp.icon_url, comp.version, comp.price, screenshotsJson,
-                packageName, platform, row.store || store, row.competitor_key
-              );
-            }
-          } catch (_) {}
-        }
-        competitors.push(comp);
-      }
-
-      const result = analyzeCompetitorGap({ ownListing, trackedKeywords, competitors, limit });
-      return { success: true, ...result };
+      return await runCompetitorGapAnalysis({
+        db,
+        scraper,
+        packageName: args.packageName,
+        platform: args.platform || 'play',
+        competitorKeys: args.competitorKeys,
+        refresh: Boolean(args.refresh),
+        limit: args.limit || 60
+      });
     }
 
     case 'get_localization_matrix':
@@ -736,30 +661,16 @@ async function handleLocalToolCall(name, args = {}) {
       if (!db) throw new Error('SQLite database unavailable.');
       const { packageName, platform = 'play', competitorPackage } = args;
       if (!packageName || !competitorPackage) throw new Error('packageName and competitorPackage are required.');
+      const { upsertCompetitorFromStore } = require('./lib/aso/competitorGap');
       const scraper = require('./lib/aso/scraper');
-      const isApple = platform === 'apple' || platform === 'ios';
-      const compData = isApple
-        ? await scraper.getAppleLookup(competitorPackage)
-        : await scraper.getPlayListing(competitorPackage);
-      const store = isApple ? 'apple' : 'play';
-      const compKey = compData?.appId || compData?.bundleId || competitorPackage;
-      const title = compData?.title || compData?.trackName || competitorPackage;
-      const shortDesc = compData?.summary || compData?.subtitle || '';
-      const rating = compData?.score || 0;
-      const installsText = compData?.installs || '';
-      const developer = compData?.developer || '';
-      const category = compData?.category || '';
-      const iconUrl = compData?.icon || '';
-      db.prepare(`
-        INSERT INTO aso_competitor (
-          package_name, platform, store, competitor_key, title, short_desc, rating, installs_text, developer, category, icon_url, pinned, fetched_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now'))
-        ON CONFLICT(package_name, platform, store, competitor_key) DO UPDATE SET
-          title = excluded.title, short_desc = excluded.short_desc, rating = excluded.rating,
-          installs_text = excluded.installs_text, developer = excluded.developer,
-          icon_url = excluded.icon_url, pinned = 1, fetched_at = datetime('now')
-      `).run(packageName, platform, store, compKey, title, shortDesc, rating, installsText, developer, category, iconUrl);
-      return { success: true, competitor: { package_name: packageName, platform, store, competitor_key: compKey, title, short_desc: shortDesc, rating, installs_text: installsText, pinned: 1 } };
+      const competitor = await upsertCompetitorFromStore({
+        db,
+        scraper,
+        packageName,
+        platform,
+        competitorPackage
+      });
+      return { success: true, competitor };
     }
 
     case 'remove_competitor': {

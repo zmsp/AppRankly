@@ -1,7 +1,7 @@
 const assert = require('assert');
-const { analyzeCompetitorGap } = require('../lib/aso/competitorGap');
+const { analyzeCompetitorGap, upsertCompetitorFromStore, runCompetitorGapAnalysis } = require('../lib/aso/competitorGap');
 const { formatAsoDigest } = require('../lib/scheduler');
-const { diffCompetitorSnapshots } = require('../lib/aso/competitorChangelog');
+const { diffCompetitorSnapshots, extractKeywordDiff, summarizeCompetitorCadence } = require('../lib/aso/competitorChangelog');
 
 // 1. Competitor gap analysis: missing, underIndexed, covered, consensus, benchmarks
 {
@@ -107,7 +107,7 @@ const { diffCompetitorSnapshots } = require('../lib/aso/competitorChangelog');
     screenshots_hash: ''
   };
   const next = {
-    title: 'New Title',
+    title: 'Focus Title',
     summary: 'Old sub',
     priceText: 'Free',
     version: '1.1.0',
@@ -119,6 +119,99 @@ const { diffCompetitorSnapshots } = require('../lib/aso/competitorChangelog');
   assert.ok(fields.includes('title'));
   assert.ok(fields.includes('version'));
   assert.ok(fields.includes('screenshots_hash'));
+
+  // Title keyword diff attached to title changes
+  const titleChange = changes.find(c => c.field === 'title');
+  assert.deepStrictEqual(titleChange.keywordDiff, { added: ['focus'], removed: ['old'] });
 }
 
-console.log('competitor_gap_and_batch_alerts.test.js: all assertions passed');
+// 5. extractKeywordDiff & summarizeCompetitorCadence
+{
+  const kwDiff = extractKeywordDiff('Book Tracker: Reading Log', 'Book Tracker: Audiobook & TBR');
+  assert.deepStrictEqual(kwDiff.added, ['audiobook', 'tbr']);
+  assert.deepStrictEqual(kwDiff.removed, ['reading', 'log']);
+
+  const cadence = summarizeCompetitorCadence([
+    { competitor_key: '12345', field: 'version', old_value: '2.0', new_value: '2.1', detected_at: '2026-01-11T00:00:00Z' },
+    { competitor_key: '12345', field: 'version', old_value: '1.9', new_value: '2.0', detected_at: '2026-01-01T00:00:00Z' },
+    { competitor_key: '12345', field: 'price', old_value: 'Free', new_value: '$2.99', detected_at: '2026-01-05T00:00:00Z' }
+  ]);
+  assert.strictEqual(cadence['12345'].versionUpdates, 2);
+  assert.strictEqual(cadence['12345'].avgDaysBetweenReleases, 10);
+  assert.strictEqual(cadence['12345'].lastVersion, '2.1');
+  assert.strictEqual(cadence['12345'].priceChanges, 1);
+  assert.strictEqual(cadence['12345'].lastPrice, '$2.99');
+  assert.strictEqual(cadence['12345'].lastPriceChange.from, 'Free');
+}
+
+// 6. upsertCompetitorFromStore + runCompetitorGapAnalysis (shared DB/scraper pipeline)
+async function testSharedGapRunner() {
+  const { DatabaseSync } = require('node:sqlite');
+  const memDb = new DatabaseSync(':memory:');
+  memDb.exec(`
+    CREATE TABLE aso_listing_snapshot (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      package_name TEXT, platform TEXT, title TEXT, short_desc TEXT, subtitle TEXT, description TEXT, screenshots_json TEXT, fetched_at TEXT
+    );
+    CREATE TABLE aso_keyword (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      package_name TEXT, platform TEXT, term TEXT, tracked INTEGER
+    );
+    CREATE TABLE aso_competitor (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      package_name TEXT, platform TEXT, store TEXT, competitor_key TEXT, title TEXT, short_desc TEXT, description TEXT,
+      rating REAL, installs_text TEXT, developer TEXT, category TEXT, icon_url TEXT, version TEXT, price TEXT, screenshots_json TEXT,
+      pinned INTEGER, fetched_at TEXT,
+      UNIQUE(package_name, platform, store, competitor_key)
+    );
+  `);
+
+  let scrapeCalls = 0;
+  const mockScraper = {
+    async getAppleLookup(id) {
+      scrapeCalls++;
+      if (id === 'com.my.books') {
+        return { title: 'MyBooks Tracker', subtitle: 'Reading journal', description: 'Track pages read daily.', screenshots: ['1.png'], score: 4.5 };
+      }
+      return {
+        appId: id,
+        title: 'StoryGraph: TBR & Audiobook',
+        subtitle: 'Book club & reading tracker',
+        description: 'Log audiobooks, tbr lists, and buddy reads.',
+        screenshots: ['a.png', 'b.png', 'c.png'],
+        score: 4.8,
+        version: '3.2.0',
+        priceText: 'Free'
+      };
+    },
+    async getPlayListing() { throw new Error('Play not expected'); }
+  };
+
+  const added = await upsertCompetitorFromStore({
+    db: memDb,
+    scraper: mockScraper,
+    packageName: 'com.my.books',
+    platform: 'apple',
+    competitorPackage: '999888'
+  });
+  assert.strictEqual(added.store, 'apple');
+  assert.strictEqual(added.version, '3.2.0');
+  assert.ok(added.description.includes('audiobooks'));
+
+  const gap = await runCompetitorGapAnalysis({
+    db: memDb,
+    scraper: mockScraper,
+    packageName: 'com.my.books',
+    platform: 'apple',
+    refresh: true,
+    limit: 20
+  });
+  assert.strictEqual(gap.success, true);
+  assert.strictEqual(gap.competitorCount, 1);
+  assert.ok(gap.missing.some(m => m.term === 'audiobook' || m.term === 'audiobooks'));
+  assert.ok(scrapeCalls >= 3);
+}
+
+testSharedGapRunner()
+  .then(() => console.log('competitor_gap_and_batch_alerts.test.js: all assertions passed'))
+  .catch((err) => { console.error(err); process.exit(1); });
