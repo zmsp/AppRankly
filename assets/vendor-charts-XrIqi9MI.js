@@ -1,4 +1,4 @@
-import{c as I_}from"./vendor-icons-X2EqdApa.js";import{_ as k}from"./vendor-misc-zsCWDgzb.js";/**
+import{c as I_}from"./vendor-icons-B8VY6F-r.js";import{_ as k}from"./vendor-misc-zsCWDgzb.js";/**
  * @license lucide-react v0.331.0 - ISC
  *
  * This source code is licensed under the ISC license.
