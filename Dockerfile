@@ -24,7 +24,7 @@ RUN --mount=type=cache,target=/root/.npm \
 
 # Copy only specific backend source code folders and files
 # Kept in identical structure to prevent breaking internal paths
-COPY app/server.js app/cli.js app/generate_static_data.js ./
+COPY app/server.js app/cli.js app/generate_static_data.js app/mcp.js ./
 COPY app/lib/ ./lib/
 COPY app/routes/ ./routes/
 
