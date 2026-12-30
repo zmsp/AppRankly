@@ -5,7 +5,7 @@ import {
   TrendingUp, Key, Globe, Shield, RefreshCw, Copy, Plus, AlertCircle, Bot,
   Users, MessageSquare, Sliders, CheckSquare, BookOpen, Info, HelpCircle, Zap,
   BarChart2, ArrowRight, ChevronDown, ChevronUp, Layers, AlertTriangle, FileText,
-  LayoutGrid, Star, Target, Calendar, Award, Trash2, Camera, Check, DollarSign, Link2
+  LayoutGrid, Star, Target, Calendar, Award, Trash2, Camera, Check, DollarSign, Link2, ExternalLink
 } from 'lucide-react';
 import MetricCard from '../components/MetricCard';
 import PortfolioAsoScores from '../components/PortfolioAsoScores';
@@ -307,6 +307,219 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
 
   // Competitor ASO Gap Extraction State
   const [selectedCompetitorKeys, setSelectedCompetitorKeys] = useState([]);
+  const [detailCompetitor, setDetailCompetitor] = useState(null);
+  const [refreshingCompKeys, setRefreshingCompKeys] = useState({});
+  const [batchRefreshingComps, setBatchRefreshingComps] = useState(false);
+  const [copiedAgentPrompt, setCopiedAgentPrompt] = useState(false);
+  const [competitorsCollapsed, setCompetitorsCollapsed] = useState(false);
+  const [competitorLookupCache, setCompetitorLookupCache] = useState(() => {
+    try {
+      const raw = localStorage.getItem('apprankly_comp_lookup_cache');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const fetchCompetitorLookup = async (compId, isPlay, forceRefresh = false) => {
+    if (!compId) return null;
+    const cacheKey = `${isPlay ? 'play' : 'apple'}:${compId}`;
+    if (!forceRefresh && competitorLookupCache[cacheKey]) {
+      return competitorLookupCache[cacheKey];
+    }
+    if (isPlay) return null;
+    setRefreshingCompKeys(prev => ({ ...prev, [compId]: true }));
+    try {
+      const cleanId = String(compId).replace(/^id/i, '');
+      const param = /^\d+$/.test(cleanId) ? `id=${encodeURIComponent(cleanId)}` : `bundleId=${encodeURIComponent(compId)}`;
+      const res = await fetch(`https://itunes.apple.com/lookup?${param}`);
+      const data = await res.json();
+      const item = data?.results?.[0];
+      if (!item) return null;
+      const entry = {
+        trackId: item.trackId,
+        trackViewUrl: item.trackViewUrl,
+        trackName: item.trackName,
+        sellerName: item.sellerName || item.artistName,
+        description: item.description,
+        genres: item.genres,
+        version: item.version,
+        userRatingCount: item.userRatingCount,
+        averageUserRating: item.averageUserRating,
+        primaryGenreName: item.primaryGenreName,
+        releaseNotes: item.releaseNotes,
+        currentVersionReleaseDate: item.currentVersionReleaseDate,
+        formattedPrice: item.formattedPrice,
+        minimumOsVersion: item.minimumOsVersion,
+        contentAdvisoryRating: item.contentAdvisoryRating,
+        fetchedAt: new Date().toISOString()
+      };
+      setCompetitorLookupCache(prev => {
+        const next = { ...prev, [cacheKey]: entry };
+        try { localStorage.setItem('apprankly_comp_lookup_cache', JSON.stringify(next)); } catch {}
+        return next;
+      });
+      return entry;
+    } catch {
+      return null;
+    } finally {
+      setRefreshingCompKeys(prev => {
+        const next = { ...prev };
+        delete next[compId];
+        return next;
+      });
+    }
+  };
+
+  const readCompAiCache = (pkg, plat) => {
+    if (!pkg || !plat) return null;
+    try {
+      const raw = localStorage.getItem('apprankly_aso_comp_ai_cache');
+      const cache = raw ? JSON.parse(raw) : {};
+      return cache[`${pkg}:${plat}`] || null;
+    } catch {
+      return null;
+    }
+  };
+
+  const writeCompAiCache = (pkg, plat, patch) => {
+    if (!pkg || !plat) return;
+    try {
+      const raw = localStorage.getItem('apprankly_aso_comp_ai_cache');
+      const cache = raw ? JSON.parse(raw) : {};
+      cache[`${pkg}:${plat}`] = {
+        ...(cache[`${pkg}:${plat}`] || {}),
+        ...patch,
+        updatedAt: new Date().toISOString()
+      };
+      localStorage.setItem('apprankly_aso_comp_ai_cache', JSON.stringify(cache));
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (!packageName || !effectivePlatform || isDemoMode) return;
+    const entry = readCompAiCache(packageName, effectivePlatform);
+    if (entry) {
+      setAsoData(prev => prev ? ({
+        ...prev,
+        competitorGaps: entry.competitorGaps || prev.competitorGaps,
+        competitorHooks: entry.competitorHooks || prev.competitorHooks
+      }) : prev);
+      if (entry.gapResult) setGapResult(entry.gapResult);
+    } else {
+      setGapResult(null);
+    }
+  }, [packageName, effectivePlatform, isDemoMode]);
+
+  const getSortedCompetitors = (list) => {
+    const isPlay = effectivePlatform === 'google' || effectivePlatform === 'play';
+    return [...(list || [])].sort((a, b) => {
+      const aId = a.competitor_key || a.appId || a.packageName;
+      const bId = b.competitor_key || b.appId || b.packageName;
+      const aCache = aId ? competitorLookupCache[`${isPlay ? 'play' : 'apple'}:${aId}`] : null;
+      const bCache = bId ? competitorLookupCache[`${isPlay ? 'play' : 'apple'}:${bId}`] : null;
+      const aReviews = Number(aCache?.userRatingCount ?? a.reviews ?? a.ratings ?? 0) || 0;
+      const bReviews = Number(bCache?.userRatingCount ?? b.reviews ?? b.ratings ?? 0) || 0;
+      if (bReviews !== aReviews) return bReviews - aReviews;
+      const aRating = Number(aCache?.averageUserRating ?? a.score ?? a.rating ?? 0) || 0;
+      const bRating = Number(bCache?.averageUserRating ?? b.score ?? b.rating ?? 0) || 0;
+      return bRating - aRating;
+    });
+  };
+
+  const handleCopyCompetitorAgentPrompt = async () => {
+    const isPlay = effectivePlatform === 'google' || effectivePlatform === 'play';
+    const allComps = getSortedCompetitors(asoData?.competitors);
+    const targetComps = selectedCompetitorKeys.length > 0
+      ? allComps.filter(c => selectedCompetitorKeys.includes(c.competitor_key || c.appId || c.packageName || c.title))
+      : allComps;
+
+    const compLines = targetComps.map(c => {
+      const cid = c.competitor_key || c.appId || c.packageName;
+      const cached = cid ? competitorLookupCache[`${isPlay ? 'play' : 'apple'}:${cid}`] : null;
+      const title = cached?.trackName || c.title || cid;
+      const cat = cached?.primaryGenreName || c.category || '';
+      const rating = cached?.averageUserRating ? Number(cached.averageUserRating).toFixed(1) : (c.score ?? c.rating ?? '—');
+      const reviews = cached?.userRatingCount ? `${cached.userRatingCount} reviews` : (c.installs || c.installs_text || '');
+      const desc = (cached?.description || c.description || c.short_desc || '').slice(0, 280).replace(/\s+/g, ' ');
+      return `- ${title} (${cid}${cat ? `, ${cat}` : ''}, ${rating}★${reviews ? `, ${reviews}` : ''})${desc ? `\n  Summary: ${desc}` : ''}`;
+    }).join('\n');
+
+    const kwLines = (asoData?.keywords || []).slice(0, 30).map(k => {
+      const term = k.keyword || k.term || k.name;
+      const rank = k.rank ?? k.position ?? k.currentRank ?? 'unranked';
+      const vol = k.volume ?? k.popularity ?? k.searchVolume ?? '';
+      return `- ${term}: rank=${rank}${vol !== '' ? `, vol=${vol}` : ''}`;
+    }).join('\n');
+
+    const gapTerms = (gapResult?.buckets?.missing || gapResult?.missing || asoData?.competitorGaps || [])
+      .slice(0, 25)
+      .map(g => typeof g === 'string' ? g : (g.term || g.keyword || g.word || JSON.stringify(g)))
+      .join(', ');
+
+    const prompt = [
+      `Analyze ASO & keyword opportunities for my app \`${packageName}\` (${effectivePlatform}).`,
+      '',
+      `## Tracked Competitors (${targetComps.length})`,
+      compLines || '(none)',
+      '',
+      `## My Current Keyword Rankings`,
+      kwLines || '(no tracked keywords)',
+      '',
+      `## Extracted Competitor Keyword Gaps`,
+      gapTerms || '(none extracted yet)',
+      '',
+      `## Task`,
+      `1. Identify high-impact missing or under-indexed keywords from these competitors.`,
+      `2. Propose concrete Title, Subtitle / Short Description, and Keyword Field updates.`,
+      `3. Highlight 3 quick-win positioning hooks based on competitor weaknesses.`
+    ].join('\n');
+
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopiedAgentPrompt(true);
+      setTimeout(() => setCopiedAgentPrompt(false), 2000);
+    } catch {}
+  };
+
+  const handleBatchRefreshCompetitors = async () => {
+    const isPlay = effectivePlatform === 'google' || effectivePlatform === 'play';
+    if (isPlay) return;
+    const allComps = asoData?.competitors || [];
+    const targets = selectedCompetitorKeys.length > 0
+      ? allComps.filter(c => selectedCompetitorKeys.includes(c.competitor_key || c.appId || c.packageName || c.title))
+      : allComps;
+    if (!targets.length) return;
+    setBatchRefreshingComps(true);
+    try {
+      await Promise.all(
+        targets.map(c => {
+          const cid = c.competitor_key || c.appId || c.packageName;
+          return cid ? fetchCompetitorLookup(cid, false, true) : Promise.resolve(null);
+        })
+      );
+    } finally {
+      setBatchRefreshingComps(false);
+    }
+  };
+
+  useEffect(() => {
+    const isPlay = effectivePlatform === 'google' || effectivePlatform === 'play';
+    if (isPlay) return;
+    const comps = asoData?.competitors || [];
+    const uncached = comps.filter(c => {
+      const cid = c.competitor_key || c.appId || c.packageName;
+      return cid && !competitorLookupCache[`apple:${cid}`];
+    });
+    if (!uncached.length) return;
+    Promise.all(
+      uncached.map(c => {
+        const cid = c.competitor_key || c.appId || c.packageName;
+        return fetchCompetitorLookup(cid, false, false);
+      })
+    );
+  }, [asoData?.competitors, effectivePlatform]);
+
   const [gapResult, setGapResult] = useState(null);
   const [gapLoading, setGapLoading] = useState(false);
   const [gapBucket, setGapBucket] = useState('missing'); // 'missing' | 'underIndexed' | 'covered'
@@ -390,20 +603,31 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
       if (res.ok) {
         const data = await res.json();
         const demoFallback = getDemoAsoData(packageName, activeProject);
+        const cachedCompAi = readCompAiCache(packageName, effectivePlatform);
         const finalAudit = cachedAudit || data.lastAudit || demoFallback.lastAudit;
         const reviewThemes = data.reviewThemes || demoFallback.reviewThemes;
         setAsoData({
           ...demoFallback,
           ...data,
+          competitorGaps: data.competitorGaps || cachedCompAi?.competitorGaps || [],
+          competitorHooks: data.competitorHooks || cachedCompAi?.competitorHooks || [],
           reviewThemes,
           lastAudit: finalAudit
         });
+        if (cachedCompAi?.gapResult) {
+          setGapResult(cachedCompAi.gapResult);
+        }
       }
     } catch (e) {
       console.error('Failed to load ASO overview:', e);
       const demoFallback = getDemoAsoData(packageName, activeProject);
+      const cachedCompAi = readCompAiCache(packageName, effectivePlatform);
       if (cachedAudit) demoFallback.lastAudit = { ...demoFallback.lastAudit, ...cachedAudit };
-      setAsoData(demoFallback);
+      setAsoData({
+        ...demoFallback,
+        competitorGaps: cachedCompAi?.competitorGaps || [],
+        competitorHooks: cachedCompAi?.competitorHooks || []
+      });
     } finally {
       setLoading(false);
     }
@@ -765,19 +989,51 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
       return;
     }
     try {
+      const isPlay = effectivePlatform === 'google' || effectivePlatform === 'play';
+      const allComps = asoData?.competitors || [];
+      const targetComps = selectedCompetitorKeys.length > 0
+        ? allComps.filter(c => selectedCompetitorKeys.includes(c.competitor_key || c.appId || c.packageName || c.title))
+        : allComps;
+      const enrichedComps = targetComps.map(c => {
+        const cid = c.competitor_key || c.appId || c.packageName;
+        const cached = cid ? competitorLookupCache[`${isPlay ? 'play' : 'apple'}:${cid}`] : null;
+        return {
+          competitor_key: cid,
+          title: cached?.trackName || c.title,
+          category: cached?.primaryGenreName || c.category,
+          short_desc: c.short_desc || '',
+          description: cached?.description || c.description || ''
+        };
+      });
       const res = await apiFetch('/api/aso/competitors', {
         method: 'POST',
-        body: JSON.stringify({ packageName, platform: effectivePlatform, provider: selectedProvider, model: customModel || undefined })
+        body: JSON.stringify({
+          packageName,
+          platform: effectivePlatform,
+          provider: selectedProvider,
+          model: customModel || undefined,
+          competitorKeys: selectedCompetitorKeys,
+          competitors: enrichedComps
+        })
       }, authToken);
       if (res.ok) {
         const data = await res.json();
         if (data?.gaps) {
+          const nextGaps = data.gaps.gaps || asoData?.competitorGaps || [];
+          const nextHooks = data.gaps.competitorHooks || asoData?.competitorHooks || [];
           setAsoData(prev => ({
             ...prev,
-            competitorGaps: data.gaps.gaps || prev.competitorGaps,
-            competitorHooks: data.gaps.competitorHooks || prev.competitorHooks
+            competitorGaps: nextGaps,
+            competitorHooks: nextHooks
           }));
+          writeCompAiCache(packageName, effectivePlatform, {
+            competitorGaps: nextGaps,
+            competitorHooks: nextHooks
+          });
         }
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        console.warn('Competitor analysis failed:', errData?.error || res.status);
       }
     } catch (e) {
       console.warn('Competitor analysis error:', e.message);
@@ -1073,6 +1329,7 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
         const data = await res.json();
         setGapResult(data);
         setGapBucket('missing');
+        writeCompAiCache(packageName, effectivePlatform, { gapResult: data });
       }
     } catch (err) {
       console.warn('Competitor gap extraction error:', err.message);
@@ -2165,63 +2422,78 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
 
       {/* TAB 3: COMPETITOR GAP INTELLIGENCE */}
       {activeTab === 'competitors' && (
-        <div className="space-y-6 animate-in fade-in duration-150">
-          {/* Competitor Help Explainer */}
-          <div className="bg-purple-900/30 border border-purple-500/20 rounded-2xl p-4 text-xs text-purple-200 space-y-1">
-            <div className="flex items-center gap-2 font-bold text-white">
-              <Users size={16} className="text-purple-400" />
-              How to utilize Competitor Gap Intelligence
-            </div>
-            <p className="text-[11px] text-purple-200/80 leading-relaxed">
-              Competitor Gap Analysis compares your metadata against top-chart rivals to uncover <strong>missing high-volume search terms</strong> they index for. Incorporate these missing target keywords into your title prefix or short description to capture market share.
-            </p>
-          </div>
-
-          <div className="glass-card p-6 border border-white/10 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                  <Users className="text-purple-400" size={20} />
-                  Category Competitor Intelligence & Keyword Gaps
-                </h2>
-                <p className="text-xs text-slate-400">Track competitors, scrape listings, and extract missing search terms & value hooks.</p>
+        <div className="space-y-4 animate-in fade-in duration-150">
+          <div className="glass-card p-6 border border-white/10 space-y-5">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                    <Users className="text-purple-400" size={20} />
+                    Category Competitor Intelligence & Keyword Gaps
+                    <span
+                      title="Competitor Gap Analysis compares your metadata against top-chart rivals to uncover missing high-volume search terms they index for. Incorporate these into your title prefix or short description."
+                      className="text-slate-400 hover:text-purple-300 cursor-help"
+                    >
+                      <HelpCircle size={15} />
+                    </span>
+                  </h2>
+                  <p className="text-xs text-slate-400">Track competitors, scrape listings, and extract missing search terms & value hooks.</p>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <form onSubmit={handleAddCompetitor} className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    placeholder="Competitor Bundle/Package..."
-                    value={newCompetitorInput}
-                    onChange={(e) => setNewCompetitorInput(e.target.value)}
-                    className="bg-slate-900/80 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-500 w-44 font-mono"
-                  />
-                  <button
-                    type="submit"
-                    disabled={addingCompetitor || !newCompetitorInput.trim()}
-                    className="flex items-center gap-1 px-3 py-1.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all"
-                  >
-                    {addingCompetitor ? <RefreshCw size={12} className="animate-spin" /> : <Plus size={12} />}
-                    Track
-                  </button>
-                </form>
+              <form onSubmit={handleAddCompetitor} className="flex items-center gap-2 w-full">
+                <input
+                  type="text"
+                  placeholder="Competitor Bundle/Package ID (e.g. com.example.app or 6475201956)..."
+                  value={newCompetitorInput}
+                  onChange={(e) => setNewCompetitorInput(e.target.value)}
+                  className="flex-1 bg-slate-900/80 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-500 font-mono"
+                />
+                <button
+                  type="submit"
+                  disabled={addingCompetitor || !newCompetitorInput.trim()}
+                  className="flex items-center gap-1 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-purple-300 border border-purple-500/30 rounded-xl text-xs font-bold transition-all shrink-0"
+                >
+                  {addingCompetitor ? <RefreshCw size={12} className="animate-spin" /> : <Plus size={12} />}
+                  Track
+                </button>
+              </form>
 
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => handleExtractCompetitorGap(false)}
                   disabled={gapLoading || !(asoData?.competitors || []).length}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-lg"
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-lg"
                 >
                   {gapLoading ? <RefreshCw size={12} className="animate-spin" /> : <Target size={12} />}
                   {gapLoading ? 'Extracting...' : `Extract Gaps (${selectedCompetitorKeys.length || 'All'})`}
                 </button>
 
                 <button
+                  onClick={handleBatchRefreshCompetitors}
+                  disabled={batchRefreshingComps || !(asoData?.competitors || []).length || effectivePlatform === 'google' || effectivePlatform === 'play'}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800/70 hover:bg-slate-700 disabled:opacity-50 text-slate-200 border border-white/10 rounded-xl text-xs font-semibold transition-all"
+                >
+                  <RefreshCw size={12} className={batchRefreshingComps ? 'animate-spin' : ''} />
+                  {batchRefreshingComps ? 'Refreshing...' : `Refresh (${selectedCompetitorKeys.length || 'All'})`}
+                </button>
+
+                <button
                   onClick={handleRunCompetitorAnalysis}
                   disabled={compLoading}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-purple-300 border border-purple-500/30 rounded-xl text-xs font-bold transition-all shadow-lg"
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800/70 hover:bg-slate-700 text-slate-200 border border-white/10 rounded-xl text-xs font-semibold transition-all"
                 >
                   {compLoading ? <RefreshCw size={12} className="animate-spin" /> : <Sparkles size={12} />}
                   {compLoading ? 'Analyzing...' : 'AI Analysis'}
+                </button>
+
+                <button
+                  onClick={handleCopyCompetitorAgentPrompt}
+                  title="Copy structured ASO + competitor + keyword prompt for your AI agent"
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800/70 hover:bg-slate-700 text-slate-200 border border-white/10 rounded-xl text-xs font-semibold transition-all"
+                >
+                  {copiedAgentPrompt ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                  {copiedAgentPrompt ? 'Copied!' : 'Copy Agent Prompt'}
                 </button>
               </div>
             </div>
@@ -2230,7 +2502,14 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
             <div className="space-y-2">
               {(asoData?.competitors || []).length > 0 && (
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Select competitors to compare ASO metadata & extract missing keywords:</span>
+                  <button
+                    type="button"
+                    onClick={() => setCompetitorsCollapsed(prev => !prev)}
+                    className="flex items-center gap-1.5 text-slate-300 hover:text-white font-semibold"
+                  >
+                    {competitorsCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+                    {competitorsCollapsed ? 'Expand' : 'Collapse'} Competitors ({(asoData?.competitors || []).length}{selectedCompetitorKeys.length ? `, ${selectedCompetitorKeys.length} selected` : ''})
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -2243,10 +2522,32 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
                   </button>
                 </div>
               )}
+              {!competitorsCollapsed && (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {(asoData?.competitors || []).map((comp, idx) => {
+                {getSortedCompetitors(asoData?.competitors).map((comp, idx) => {
                   const compKey = comp.competitor_key || comp.appId || comp.packageName || comp.title;
+                  const compId = comp.competitor_key || comp.appId || comp.packageName;
+                  const isPlay = effectivePlatform === 'google' || effectivePlatform === 'play';
+                  const lookupCacheKey = `${isPlay ? 'play' : 'apple'}:${compId}`;
+                  const cachedLookup = competitorLookupCache[lookupCacheKey];
+                  const appleNumericId = cachedLookup?.trackId
+                    || [comp.appId, comp.competitor_key, comp.packageName]
+                      .map(v => v != null ? String(v).replace(/^id/i, '') : '')
+                      .find(v => /^\d+$/.test(v));
+                  const appleSlug = (comp.title || '')
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, '-')
+                    .replace(/^-|-$/g, '');
+                  const storeUrl = cachedLookup?.trackViewUrl || comp.url || (compId
+                    ? (isPlay
+                      ? `https://play.google.com/store/apps/details?id=${encodeURIComponent(compId)}`
+                      : (appleNumericId
+                        ? `https://apps.apple.com/us/app/${appleSlug ? `${appleSlug}/` : ''}id${encodeURIComponent(appleNumericId)}`
+                        : `https://apps.apple.com/us/search?term=${encodeURIComponent(comp.title || compId)}`))
+                    : null);
                   const isSelected = selectedCompetitorKeys.includes(compKey);
+                  const isRefreshing = Boolean(refreshingCompKeys[compId]);
+                  const cleanVersion = cachedLookup?.version ? String(cachedLookup.version).replace(/^v+/i, '') : null;
                   return (
                     <div
                       key={compKey || idx}
@@ -2256,40 +2557,193 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
                         isSelected ? 'border-indigo-500/70 bg-indigo-950/20' : 'border-white/10 hover:border-white/20'
                       )}
                     >
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5 truncate">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => {}}
-                            onClick={(e) => { e.stopPropagation(); toggleCompetitorSelection(compKey); }}
-                            className="rounded border-white/20 bg-slate-800 text-indigo-500 focus:ring-indigo-500 shrink-0"
-                          />
-                          <img src={comp.icon || comp.icon_url || 'https://via.placeholder.com/48'} alt={comp.title} className="w-9 h-9 rounded-xl object-cover border border-white/10 shrink-0" />
-                          <div className="truncate">
-                            <h4 className="text-xs font-bold text-white truncate">{comp.title}</h4>
-                            <p className="text-[10px] text-slate-400 truncate">{comp.competitor_key || comp.developer}</p>
-                          </div>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <img src={comp.icon || comp.icon_url || 'https://via.placeholder.com/48'} alt={comp.title} className="w-9 h-9 rounded-xl object-cover border border-white/10 shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <h4 className="text-xs font-bold text-white truncate">{comp.title}</h4>
+                          <p className="text-[10px] text-slate-400 truncate">{comp.competitor_key || comp.developer}</p>
                         </div>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); handleDeleteCompetitor(compKey); }}
-                          title="Remove tracked competitor"
-                          className="text-slate-500 hover:text-rose-400 p-1 rounded-lg transition-colors shrink-0"
-                        >
-                          <Trash2 size={13} />
-                        </button>
                       </div>
                       <div className="flex items-center justify-between text-[11px] text-slate-300 pt-1 border-t border-white/5">
-                        <span>Rating: <strong className="text-amber-400">{comp.score ?? comp.rating ?? '—'}★</strong></span>
-                        <span>Installs: <strong className="text-emerald-400">{comp.installs || comp.installs_text || '—'}</strong></span>
+                        <span>Rating: <strong className="text-amber-400">{(cachedLookup?.averageUserRating ? Number(cachedLookup.averageUserRating).toFixed(1) : null) ?? comp.score ?? comp.rating ?? '—'}★</strong></span>
+                        <span>{cachedLookup?.userRatingCount ? `Reviews: ` : 'Installs: '}<strong className="text-emerald-400">{cachedLookup?.userRatingCount ? formatNumber(cachedLookup.userRatingCount) : (comp.installs || comp.installs_text || '—')}</strong></span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1.5 pt-1 text-[10px] text-slate-400">
+                        <div className="flex flex-wrap items-center gap-1 min-w-0">
+                          {cleanVersion && <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">v{cleanVersion}</span>}
+                          {cachedLookup?.primaryGenreName && <span className="px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 truncate">{cachedLookup.primaryGenreName}</span>}
+                          {cachedLookup?.formattedPrice && <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">{cachedLookup.formattedPrice}</span>}
+                          {cachedLookup && <span className="text-emerald-400/80" title={`Cached ${new Date(cachedLookup.fetchedAt).toLocaleString()}`}>cached</span>}
+                        </div>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDetailCompetitor({ comp, compId, isPlay, cachedLookup, storeUrl });
+                              if (!isPlay && !cachedLookup && compId) {
+                                fetchCompetitorLookup(compId, isPlay, false);
+                              }
+                            }}
+                            title="View competitor details"
+                            className="text-slate-500 hover:text-purple-400 p-1 rounded-lg transition-colors"
+                          >
+                            <Info size={13} />
+                          </button>
+                          {!isPlay && compId && (
+                            <button
+                              onClick={(e) => { e.stopPropagation(); fetchCompetitorLookup(compId, isPlay, true); }}
+                              disabled={isRefreshing}
+                              title={cachedLookup ? `Refresh Apple metadata (cached ${new Date(cachedLookup.fetchedAt).toLocaleDateString()})` : 'Pull Apple metadata'}
+                              className="text-slate-500 hover:text-emerald-400 disabled:opacity-50 p-1 rounded-lg transition-colors"
+                            >
+                              <RefreshCw size={13} className={isRefreshing ? 'animate-spin text-emerald-400' : ''} />
+                            </button>
+                          )}
+                          {storeUrl && (
+                            <a
+                              href={storeUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                if (!isPlay && !appleNumericId && compId && compId.includes('.')) {
+                                  e.preventDefault();
+                                  const entry = await fetchCompetitorLookup(compId, isPlay, false);
+                                  const targetUrl = entry?.trackViewUrl
+                                    || (entry?.trackId ? `https://apps.apple.com/us/app/${appleSlug ? `${appleSlug}/` : ''}id${entry.trackId}` : null)
+                                    || storeUrl;
+                                  window.open(targetUrl, '_blank', 'noopener,noreferrer');
+                                }
+                              }}
+                              title={isPlay ? 'Open in Google Play' : 'Open in App Store'}
+                              className="text-slate-500 hover:text-indigo-400 p-1 rounded-lg transition-colors"
+                            >
+                              <ExternalLink size={13} />
+                            </a>
+                          )}
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleDeleteCompetitor(compKey); }}
+                            title="Remove tracked competitor"
+                            className="text-slate-500 hover:text-rose-400 p-1 rounded-lg transition-colors"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
                 })}
               </div>
+              )}
             </div>
 
             {/* Deterministic Extracted Gap Results */}
+            {detailCompetitor && (() => {
+              const { comp, compId, isPlay, storeUrl } = detailCompetitor;
+              const lookupKey = `${isPlay ? 'play' : 'apple'}:${compId}`;
+              const liveLookup = competitorLookupCache[lookupKey] || detailCompetitor.cachedLookup;
+              const title = liveLookup?.trackName || comp.title;
+              const developer = liveLookup?.sellerName || comp.developer;
+              const description = liveLookup?.description || comp.description;
+              const releaseNotes = liveLookup?.releaseNotes;
+              const genres = liveLookup?.genres || (comp.category ? [comp.category] : []);
+              return (
+                <div
+                  className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+                  onClick={() => setDetailCompetitor(null)}
+                >
+                  <div
+                    className="bg-slate-900 border border-white/10 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-start justify-between gap-3 p-5 border-b border-white/10">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img src={comp.icon || comp.icon_url || 'https://via.placeholder.com/48'} alt={title} className="w-12 h-12 rounded-xl object-cover border border-white/10 shrink-0" />
+                        <div className="min-w-0">
+                          <h3 className="text-base font-bold text-white truncate">{title}</h3>
+                          <p className="text-xs text-slate-400 truncate">{developer || compId}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {!isPlay && compId && (
+                          <button
+                            onClick={() => fetchCompetitorLookup(compId, isPlay, true)}
+                            disabled={Boolean(refreshingCompKeys[compId])}
+                            className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 rounded-lg text-xs font-semibold disabled:opacity-50"
+                          >
+                            <RefreshCw size={12} className={refreshingCompKeys[compId] ? 'animate-spin' : ''} />
+                            Refresh
+                          </button>
+                        )}
+                        {storeUrl && (
+                          <a
+                            href={storeUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-1 px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold"
+                          >
+                            <ExternalLink size={12} />
+                            Store
+                          </a>
+                        )}
+                        <button
+                          onClick={() => setDetailCompetitor(null)}
+                          className="text-slate-400 hover:text-white px-2 py-1 text-sm font-bold"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="p-5 overflow-y-auto space-y-4 text-xs">
+                      <div className="flex flex-wrap gap-2">
+                        {liveLookup?.version && <span className="px-2 py-1 rounded-lg bg-slate-800 text-slate-200 font-mono">v{String(liveLookup.version).replace(/^v+/i, '')}</span>}
+                        {(liveLookup?.averageUserRating || comp.score || comp.rating) && (
+                          <span className="px-2 py-1 rounded-lg bg-amber-500/15 text-amber-300 font-semibold">
+                            {liveLookup?.averageUserRating ? Number(liveLookup.averageUserRating).toFixed(1) : (comp.score ?? comp.rating)}★
+                            {liveLookup?.userRatingCount ? ` (${formatNumber(liveLookup.userRatingCount)} reviews)` : ''}
+                          </span>
+                        )}
+                        {liveLookup?.formattedPrice && <span className="px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-300">{liveLookup.formattedPrice}</span>}
+                        {liveLookup?.minimumOsVersion && <span className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300">iOS {liveLookup.minimumOsVersion}+</span>}
+                        {liveLookup?.contentAdvisoryRating && <span className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300">{liveLookup.contentAdvisoryRating}</span>}
+                        {genres.map((g) => (
+                          <span key={g} className="px-2 py-1 rounded-lg bg-purple-500/15 text-purple-300">{g}</span>
+                        ))}
+                      </div>
+
+                      {comp.short_desc && (
+                        <div className="space-y-1">
+                          <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Short Description</h4>
+                          <p className="text-slate-200 leading-relaxed bg-slate-950/60 p-3 rounded-xl border border-white/5">{comp.short_desc}</p>
+                        </div>
+                      )}
+
+                      {releaseNotes && (
+                        <div className="space-y-1">
+                          <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                            What's New {liveLookup?.currentVersionReleaseDate ? `(${new Date(liveLookup.currentVersionReleaseDate).toLocaleDateString()})` : ''}
+                          </h4>
+                          <p className="text-slate-200 whitespace-pre-line leading-relaxed bg-slate-950/60 p-3 rounded-xl border border-white/5">{releaseNotes}</p>
+                        </div>
+                      )}
+
+                      {description && (
+                        <div className="space-y-1">
+                          <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Description</h4>
+                          <p className="text-slate-300 whitespace-pre-line leading-relaxed bg-slate-950/60 p-3 rounded-xl border border-white/5">{description}</p>
+                        </div>
+                      )}
+
+                      {!description && !releaseNotes && !comp.short_desc && (
+                        <p className="text-slate-400 italic">No metadata cached yet. Click Refresh to pull public App Store data.</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
             {gapResult && gapResult.competitorCount > 0 && (
               <div className="bg-slate-900/50 border border-indigo-500/20 rounded-2xl p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2419,33 +2873,41 @@ export default function StoreASO({ stats, isDemoMode, projects: rawProjects = []
             {/* Keyword Gaps & Opportunities */}
             <div className="space-y-3 pt-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">Identified Keyword Coverage Gaps</h3>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {(asoData?.competitorGaps || []).map((gap, idx) => (
-                  <div key={idx} className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-black text-amber-300">{gap.term}</span>
-                      <span className="text-[9px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold uppercase">Opportunity</span>
+              {(asoData?.competitorGaps || []).length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {(asoData?.competitorGaps || []).map((gap, idx) => (
+                    <div key={idx} className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-black text-amber-300">{gap.term}</span>
+                        <span className="text-[9px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold uppercase">Opportunity</span>
+                      </div>
+                      <p className="text-[11px] text-slate-300 leading-relaxed">{gap.opportunity}</p>
+                      <div className="text-[10px] text-slate-400 italic">
+                        Targeted by: {gap.targetedByCompetitors?.join(', ') || 'Competitors'}
+                      </div>
                     </div>
-                    <p className="text-[11px] text-slate-300 leading-relaxed">{gap.opportunity}</p>
-                    <div className="text-[10px] text-slate-400 italic">
-                      Targeted by: {gap.targetedByCompetitors?.join(', ') || 'Competitors'}
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500 italic">No AI keyword gaps cached yet. Click AI Analysis above to generate and cache them.</p>
+              )}
             </div>
 
             {/* Competitor Value Hooks */}
             <div className="space-y-3 pt-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">Competitor Primary Conversion Hooks</h3>
-              <div className="space-y-2">
-                {(asoData?.competitorHooks || []).map((hook, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-3 bg-slate-900/40 rounded-xl border border-white/5 text-xs">
-                    <span className="font-bold text-slate-200">{hook.competitorKey}</span>
-                    <span className="text-indigo-300 italic">{hook.primaryHook}</span>
-                  </div>
-                ))}
-              </div>
+              {(asoData?.competitorHooks || []).length > 0 ? (
+                <div className="space-y-2">
+                  {(asoData?.competitorHooks || []).map((hook, idx) => (
+                    <div key={idx} className="flex items-center justify-between gap-4 p-3 bg-slate-900/40 rounded-xl border border-white/5 text-xs">
+                      <span className="font-bold text-slate-200 shrink-0">{hook.competitorKey}</span>
+                      <span className="text-indigo-300 italic text-right">{hook.primaryHook}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500 italic">No competitor hooks cached yet. Click AI Analysis above to generate and cache them.</p>
+              )}
             </div>
           </div>
         </div>

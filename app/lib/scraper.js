@@ -162,7 +162,7 @@ const getScrapedAppleStoreData = async (identifier, options = {}) => {
 };
 
 const getScrapedPlayStoreData = async (appId, options = {}) => {
-  if (!appId) return null;
+  if (!appId || /^com\.demo\./i.test(String(appId))) return null;
   const force = Boolean(options?.force);
   const cacheKey = force ? `scrape:google:${Date.now()}` : 'scrape:google';
   const result = await resolver.resolve(cacheKey, { appId }, async () => {

@@ -1100,7 +1100,7 @@ router.delete('/aso/campaign-links/:id', (req, res) => {
  * Competitor Gap Analysis
  */
 router.post('/aso/competitors', async (req, res) => {
-  const { packageName, platform = 'play', provider, model } = req.body;
+  const { packageName, platform = 'play', provider, model, competitorKeys, competitors: clientComps } = req.body;
 
   try {
     let comps = [];
@@ -1125,7 +1125,32 @@ router.post('/aso/competitors', async (req, res) => {
       });
     }
 
-    const promptText = `Competitor gap analysis for ${packageName}. Competitors: ${comps.slice(0, 5).map(c => c.title).join(', ')}`;
+    // Load tracked competitors from DB if available (essential for Apple & pinned rivals)
+    let trackedComps = [];
+    if (db) {
+      const store = isPlayPlatform(platform) ? 'play' : 'apple';
+      const rows = db.prepare(
+        `SELECT competitor_key, title, short_desc, description, category FROM aso_competitor WHERE package_name = ? AND store = ?`
+      ).all(packageName, store);
+      trackedComps = Array.isArray(competitorKeys) && competitorKeys.length > 0
+        ? rows.filter(r => competitorKeys.includes(r.competitor_key))
+        : rows;
+    }
+
+    const clientList = Array.isArray(clientComps) ? clientComps : [];
+    const mergedComps = trackedComps.length > 0 ? trackedComps : (clientList.length > 0 ? clientList : comps);
+    const clientByKey = new Map(clientList.map(c => [c.competitor_key || c.appId || c.packageName, c]));
+
+    const compSummaries = mergedComps.slice(0, 8).map(c => {
+      const key = c.competitor_key || c.appId || c.packageName || c.title;
+      const extra = clientByKey.get(key) || {};
+      const title = extra.title || c.title || key;
+      const desc = (extra.description || c.description || c.short_desc || c.summary || '').slice(0, 300);
+      const cat = extra.category || c.category || '';
+      return `${title} (${key}${cat ? `, ${cat}` : ''})${desc ? `: ${desc}` : ''}`;
+    });
+
+    const promptText = `Competitor gap analysis for ${packageName} (${platform}). Competitors:\n${compSummaries.join('\n')}`;
     const result = await generateJSON({
       system: prompts.gapsPrompt.system,
       prompt: promptText,

@@ -7,6 +7,7 @@ const { withTimeout } = require('../utils/timeout');
 const mainScraper = require('../scraper');
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+const isMockPackageId = (id) => /^com\.(demo|competitor)\./i.test(String(id || ''));
 
 function formatCachedPlayData(cached, appId) {
   if (!cached) return null;
@@ -41,6 +42,7 @@ function formatCachedPlayData(cached, appId) {
  * Detailed Google Play listing fetch with cached fallback
  */
 async function getPlayListing(appId, options = {}) {
+  if (!appId || isMockPackageId(appId)) return null;
   const force = Boolean(options?.force);
   if (!force) {
     const existingCache = mainScraper.getCachedStoreData(appId, 'google');
@@ -119,6 +121,7 @@ async function getPlaySearch(term, num = 30, country = 'us', lang = 'en') {
 }
 
 async function getPlaySimilar(appId) {
+  if (!appId || isMockPackageId(appId)) return [];
   try {
     const list = await withTimeout(gplay.similar({ appId }), 7000);
     return (list || []).map(raw => ({
@@ -138,6 +141,7 @@ async function getPlaySimilar(appId) {
 }
 
 async function getPlayReviews(appId, num = 100, country = 'us') {
+  if (!appId || isMockPackageId(appId)) return [];
   try {
     const res = await withTimeout(gplay.reviews({ appId, num, country, sort: gplay.sort.NEWEST }), 7000);
     return res.data || [];
@@ -195,7 +199,7 @@ function formatCachedAppleData(cached, id) {
 }
 
 async function getAppleLookup(trackIdOrBundleId, options = {}) {
-  if (!trackIdOrBundleId) return null;
+  if (!trackIdOrBundleId || isMockPackageId(trackIdOrBundleId)) return null;
   const force = Boolean(options?.force);
   if (!force) {
     const existingCache = mainScraper.getCachedStoreData(trackIdOrBundleId, 'apple');
@@ -285,6 +289,7 @@ function formatAppleRawData(raw) {
 }
 
 async function getAppleReviewsRSS(trackIdOrBundleId, country = 'us') {
+  if (!trackIdOrBundleId || isMockPackageId(trackIdOrBundleId)) return [];
   try {
     let numericTrackId = trackIdOrBundleId;
     if (!/^\d+$/.test(String(trackIdOrBundleId))) {
